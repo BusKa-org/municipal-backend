@@ -42,11 +42,13 @@ def _token_reset(_db, user_id):
     from app.models.password_reset import PasswordResetToken
 
     registro = PasswordResetToken(
-        user_id=user_id, token="tok-pagina", expires_at=datetime.now(UTC) + timedelta(hours=1)
+        user_id=user_id,
+        token_hash=PasswordResetToken.hash_token("tok-pagina"),
+        expires_at=datetime.now(UTC) + timedelta(hours=1),
     )
     _db.session.add(registro)
     _db.session.commit()
-    return registro.token
+    return "tok-pagina"
 
 
 @pytest.mark.integration

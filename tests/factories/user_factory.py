@@ -1,7 +1,7 @@
 import uuid
 
 import factory
-from werkzeug.security import generate_password_hash
+from buska_core.auth import hash_password
 
 from app.models.enum import UserRole
 from app.models.user import Aluno, Gestor, Motorista
@@ -16,7 +16,7 @@ class GestorFactory(factory.Factory):
     nome = factory.Faker("name", locale="pt_BR")
     email = factory.Sequence(lambda n: f"gestor{n}@buska.test")
     senha_hash = factory.LazyAttribute(
-        lambda o: generate_password_hash(getattr(o, "_raw_password", "StrongPass123!"))
+        lambda o: hash_password(getattr(o, "_raw_password", "StrongPass123!"))
     )
     cpf = factory.Faker("cpf", locale="pt_BR")
     telefone = factory.Faker("phone_number", locale="pt_BR")
@@ -37,7 +37,7 @@ class AlunoFactory(factory.Factory):
     nome = factory.Faker("name", locale="pt_BR")
     email = factory.Sequence(lambda n: f"aluno{n}@buska.test")
     senha_hash = factory.LazyAttribute(
-        lambda o: generate_password_hash(getattr(o, "_raw_password", "StrongPass123!"))
+        lambda o: hash_password(getattr(o, "_raw_password", "StrongPass123!"))
     )
     cpf = factory.Faker("cpf", locale="pt_BR")
     telefone = factory.Faker("phone_number", locale="pt_BR")
@@ -63,7 +63,7 @@ class MotoristaFactory(factory.Factory):
     nome = factory.Faker("name", locale="pt_BR")
     email = factory.Sequence(lambda n: f"motorista{n}@buska.test")
     senha_hash = factory.LazyAttribute(
-        lambda o: generate_password_hash(getattr(o, "_raw_password", "StrongPass123!"))
+        lambda o: hash_password(getattr(o, "_raw_password", "StrongPass123!"))
     )
     cpf = factory.Faker("cpf", locale="pt_BR")
     telefone = factory.Faker("phone_number", locale="pt_BR")

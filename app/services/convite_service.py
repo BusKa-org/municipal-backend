@@ -8,6 +8,7 @@ import secrets
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
+from buska_core.auth import hash_password
 from buska_core.exceptions import ConflictError, NotFoundError, RateLimitError, ValidationError
 from buska_core.notifications import mail_configured, send_email
 from buska_core.transaction import transactional
@@ -15,7 +16,6 @@ from buska_core.validation import validate_cpf, validate_email, validate_passwor
 from flask import current_app
 from marshmallow.exceptions import ValidationError as MarshmallowValidationError
 from sqlalchemy import update
-from werkzeug.security import generate_password_hash
 
 from app.core.authz import get_gestor_or_403
 from app.extensions import audit_logger
@@ -429,7 +429,7 @@ def aceitar_convite(token: str, dados: dict[str, Any]) -> Aluno:
             prefeitura_id=convite.prefeitura_id,
             nome=convite.nome,
             email=convite.email,
-            senha_hash=generate_password_hash(senha),
+            senha_hash=hash_password(senha),
             cpf=cpf,
             telefone=telefone,
             role=UserRole.ALUNO,

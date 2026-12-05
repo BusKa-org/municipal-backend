@@ -2,8 +2,10 @@
 
 from datetime import UTC, datetime, timedelta
 
+from buska_core.auth.lockout import lockout_delay_seconds
+
 from app.models.login_tentativa import LoginTentativa
-from app.services.login_guard import espera_em_segundos
+from app.services.auth_service import AUTH_SETTINGS
 
 SENHA = "StrongPass123!"
 
@@ -24,8 +26,9 @@ def _destravar(_db, email):
 
 
 def test_espera_dobra_a_cada_falha_ate_o_teto():
-    assert [espera_em_segundos(n) for n in range(1, 11)] == [0, 0, 0, 0, 30, 60, 120, 240, 480, 900]
-    assert espera_em_segundos(500) == 900
+    esperas = [lockout_delay_seconds(n, AUTH_SETTINGS) for n in range(1, 11)]
+    assert esperas == [0, 0, 0, 0, 30, 60, 120, 240, 480, 900]
+    assert lockout_delay_seconds(500, AUTH_SETTINGS) == 900
 
 
 def test_quatro_erros_nao_travam_e_o_quinto_trava_ate_a_senha_certa(client, aluno, _db):

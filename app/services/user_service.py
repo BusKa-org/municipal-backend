@@ -3,6 +3,7 @@
 import logging
 from typing import Any, cast
 
+from buska_core.auth import hash_password
 from buska_core.exceptions import (
     AppError,
     ConflictError,
@@ -12,7 +13,6 @@ from buska_core.exceptions import (
 )
 from buska_core.transaction import transactional
 from buska_core.validation import validate_cpf, validate_email, validate_password
-from werkzeug.security import generate_password_hash
 
 from app.core.authz import get_gestor_or_403, get_user_or_404
 from app.extensions import audit_logger
@@ -79,7 +79,7 @@ def update_user(user_id: str, data: dict[str, Any]) -> User:
 
         if password := data.get("password"):
             password = validate_password(password)
-            user.senha_hash = generate_password_hash(password)
+            user.senha_hash = hash_password(password)
 
         if telefone := data.get("telefone"):
             user.telefone = telefone.strip()
@@ -103,7 +103,7 @@ def create_aluno_account(gestor_id: str, data: dict[str, Any]) -> Aluno:
             prefeitura_id=gestor.prefeitura_id,
             nome=data["nome"],
             email=email,
-            senha_hash=generate_password_hash(password),
+            senha_hash=hash_password(password),
             cpf=cpf_clean,
             telefone=(data.get("telefone") or "").strip() or None,
             role=UserRole.ALUNO,
@@ -138,7 +138,7 @@ def create_motorista(gestor_id: str, data: dict[str, Any]) -> Motorista:
             prefeitura_id=gestor.prefeitura_id,
             nome=data["nome"],
             email=email,
-            senha_hash=generate_password_hash(password),
+            senha_hash=hash_password(password),
             cpf=cpf_clean,
             telefone=(data.get("telefone") or "").strip() or None,
             role=UserRole.MOTORISTA,

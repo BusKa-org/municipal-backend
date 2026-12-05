@@ -165,6 +165,12 @@ def _exigir_banco_de_teste(engine) -> None:
         )
 
 
+@pytest.fixture(autouse=True)
+def _sem_consulta_de_senha_vazada(monkeypatch):
+    """A suíte não consulta o Have I Been Pwned: nada de rede nem de serviço de terceiros."""
+    monkeypatch.setattr("buska_core.auth.passwords.is_password_breached", lambda *a, **kw: False)
+
+
 @pytest.fixture(scope="session")
 def app():
     app = create_app()

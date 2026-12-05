@@ -5,6 +5,7 @@ import secrets
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 
+from buska_core.auth import hash_password
 from buska_core.exceptions import (
     AppError,
     ConflictError,
@@ -17,7 +18,6 @@ from buska_core.transaction import transactional
 from buska_core.validation import validate_cpf, validate_email, validate_password
 from flask import current_app
 from sqlalchemy.exc import IntegrityError
-from werkzeug.security import generate_password_hash
 
 from app.core.authz import get_gestor_or_403
 from app.extensions import audit_logger
@@ -199,7 +199,7 @@ def auto_cadastro(data: dict[str, Any]) -> Aluno:
             prefeitura_id=prefeitura_id,
             nome=data.get("nome"),
             email=data.get("email"),
-            senha_hash=generate_password_hash(password),
+            senha_hash=hash_password(password),
             cpf=data.get("cpf"),
             telefone=data.get("telefone"),
             role=UserRole.ALUNO,
