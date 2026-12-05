@@ -18,7 +18,9 @@ class AlunoProvisionAccountRequestSchema(BaseSchema):
 
     nome = fields.String(required=True, validate=validate.Length(min=1))
     email = fields.Email(required=True, error_messages={"invalid": "Email inválido"})
-    password = fields.String(required=True, load_only=True, validate=validate.Length(min=1))
+    password = fields.String(
+        required=True, load_only=True, validate=validate.Length(min=1), metadata={"strip": True}
+    )
     cpf = fields.String(required=True, validate=validate_cpf)
     telefone = fields.String(load_default=None, allow_none=True, validate=validate_optional_phone)
 
@@ -28,7 +30,9 @@ class AlunoSelfSignupRequestSchema(BaseSchema):
 
     nome = fields.String(required=True, validate=validate.Length(min=1))
     email = fields.Email(required=True, error_messages={"invalid": "Email inválido"})
-    password = fields.String(required=True, load_only=True, validate=validate.Length(min=1))
+    password = fields.String(
+        required=True, load_only=True, validate=validate.Length(min=1), metadata={"strip": True}
+    )
     cpf = fields.String(required=True, validate=validate_cpf)
     telefone = fields.String(load_default=None, allow_none=True, validate=validate_optional_phone)
 

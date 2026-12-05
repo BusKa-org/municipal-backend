@@ -45,7 +45,9 @@ class ConviteValidarPinRequestSchema(BaseSchema):
 
 class ConviteAceiteRequestSchema(BaseSchema):
     pin = fields.String(required=True, validate=validate.Length(min=1, max=20))
-    senha = fields.String(required=True, load_only=True, validate=validate.Length(min=1))
+    senha = fields.String(
+        required=True, load_only=True, validate=validate.Length(min=1), metadata={"strip": True}
+    )
     cpf = fields.String(required=True, validate=validate.Length(min=1))
     data_nascimento = fields.Date(required=True, format="%Y-%m-%d")
     aceite_termos = fields.Boolean(required=True)

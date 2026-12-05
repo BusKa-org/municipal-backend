@@ -101,3 +101,12 @@ def test_reset_post_json_token_invalido_400_json(client):
     )
     assert r.status_code == 400
     assert "error" in r.get_json()
+
+
+@pytest.mark.integration
+def test_login_ignora_espacos_nas_pontas_da_senha(client, gestor):
+    """Os hashes gravados são da senha sem espaços nas pontas: o login também tira os espaços."""
+    r = client.post(
+        "/v1/auth/login", json={"email": gestor.user.email, "password": " StrongPass123! "}
+    )
+    assert r.status_code == 200, r.get_data(as_text=True)
