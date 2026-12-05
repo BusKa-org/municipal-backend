@@ -226,7 +226,9 @@ class NotificacaoService:
                 viagem = db.session.get(Viagem, viagem_id)
                 if viagem is not None and viagem.horario_rota is not None:
                     hora = viagem.horario_rota.horario_saida.strftime("%H:%M")
-                    inscricoes = RotaAluno.query.filter_by(rota_id=viagem.horario_rota.rota_id).all()
+                    inscricoes = RotaAluno.query.filter_by(
+                        rota_id=viagem.horario_rota.rota_id
+                    ).all()
                     for inscricao in inscricoes:
                         if inscricao.aluno_id in ja_avisados:
                             continue
