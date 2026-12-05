@@ -1,5 +1,6 @@
 import uuid
 from datetime import date
+from typing import Any
 
 from sqlalchemy.dialects.postgresql import UUID
 
@@ -30,6 +31,12 @@ class User(db.Model):
         db.Enum(UserStatus, name="user_status"), nullable=False, default=UserStatus.PENDING_SIGNUP
     )
     signup_completed_at = db.Column(db.DateTime(timezone=True))
+
+    # Sessões (tokens) emitidas antes desta data deixam de valer: troca ou redefinição de senha.
+    senha_alterada_em = db.Column(db.DateTime(timezone=True), nullable=True)
+    # Trava contra adivinhar a senha atual na tela de trocar senha.
+    falhas_troca_senha = db.Column(db.Integer, nullable=False, server_default="0")
+    troca_senha_bloqueada_ate = db.Column(db.DateTime(timezone=True), nullable=True)
 
     created_at = db.Column(db.DateTime(timezone=True), server_default=db.func.now())
     updated_at = db.Column(
@@ -72,6 +79,24 @@ class Gestor(User):
     }
 
 
+# Instituições além da principal (Aluno.instituicao_id): quem estuda em mais de um lugar.
+aluno_instituicao = db.Table(
+    "aluno_instituicao",
+    db.Column(
+        "aluno_id",
+        UUID(as_uuid=True),
+        db.ForeignKey("usuario.id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    db.Column(
+        "instituicao_id",
+        UUID(as_uuid=True),
+        db.ForeignKey("instituicao.id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+)
+
+
 class Aluno(User):
     __tablename__ = "aluno"
 
@@ -94,11 +119,32 @@ class Aluno(User):
     ponto_casa_id = db.Column(UUID(as_uuid=True), db.ForeignKey("ponto.id"))
 
     instituicao = db.relationship("Instituicao")
+    instituicoes_extras = db.relationship("Instituicao", secondary=aluno_instituicao)
     ponto_casa = db.relationship("Ponto")
+    # Endereço de moradia (Endereco.aluno_id). O banco apaga em cascata junto com a conta.
+    endereco_moradia = db.relationship(
+        "Endereco",
+        foreign_keys="Endereco.aluno_id",
+        uselist=False,
+        lazy="selectin",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
 
     __mapper_args__ = {
         "polymorphic_identity": UserRole.ALUNO,
     }
+
+    @property
+    def instituicoes(self) -> list[Any]:
+        """Principal primeiro, depois as extras (sem repetir)."""
+        lista: list[Any] = []
+        if self.instituicao is not None:
+            lista.append(self.instituicao)
+        for extra in self.instituicoes_extras:
+            if extra.id != self.instituicao_id:
+                lista.append(extra)
+        return lista
 
     @property
     def is_minor(self) -> bool:

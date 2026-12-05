@@ -1,7 +1,11 @@
 from marshmallow import fields, validate
 
 from app.schemas.common import BaseSchema
-from app.schemas.endereco_schema import EnderecoInputSchema
+from app.schemas.endereco_schema import (
+    EnderecoInputSchema,
+    EnderecoMoradiaInputSchema,
+    EnderecoMoradiaResponseSchema,
+)
 from app.schemas.validators import (
     validate_cpf,
     validate_optional_cpf,
@@ -29,7 +33,7 @@ class AlunoSelfSignupRequestSchema(BaseSchema):
     cpf = fields.String(required=True, validate=validate_cpf)
     telefone = fields.String(load_default=None, allow_none=True, validate=validate_optional_phone)
 
-    matricula = fields.String(required=True, validate=validate.Length(min=1))
+    matricula = fields.String(load_default=None, allow_none=True, validate=validate_optional_string)
     instituicao_id = fields.UUID(required=True)
 
     # Date of birth — determines whether guardian consent is required
@@ -48,20 +52,25 @@ class AlunoSelfSignupRequestSchema(BaseSchema):
 
 
 class AlunoMeUpdateRequestSchema(BaseSchema):
-    """Aluno updates their profile (partial update)."""
+    """Aluno updates their profile (partial update).
 
-    nome = fields.String(load_default=None, allow_none=True, validate=validate_optional_string)
-    telefone = fields.String(load_default=None, allow_none=True, validate=validate_optional_phone)
+    Sem load_default: campo ausente não entra em `data` e o serviço não o toca.
+    """
 
-    matricula = fields.String(load_default=None, allow_none=True, validate=validate_optional_string)
-    nome_responsavel = fields.String(
-        load_default=None, allow_none=True, validate=validate_optional_string
-    )
-    cpf_responsavel = fields.String(
-        load_default=None, allow_none=True, validate=validate_optional_cpf
-    )
+    nome = fields.String(allow_none=True, validate=validate_optional_string)
+    telefone = fields.String(allow_none=True, validate=validate_optional_phone)
 
-    endereco_casa = fields.Nested(EnderecoInputSchema, load_default=None, allow_none=True)
+    matricula = fields.String(allow_none=True, validate=validate_optional_string)
+    # Troca de instituição: só vale uma já cadastrada na prefeitura do aluno (ver update_me).
+    instituicao_id = fields.UUID()
+    # Lista completa de instituições: a primeira vira a principal, as demais são extras.
+    instituicao_ids = fields.List(fields.UUID(), validate=validate.Length(min=1, max=10))
+    nome_responsavel = fields.String(allow_none=True, validate=validate_optional_string)
+    cpf_responsavel = fields.String(allow_none=True, validate=validate_optional_cpf)
+
+    endereco_casa = fields.Nested(EnderecoInputSchema, allow_none=True)
+    # Endereço de moradia (Endereco.aluno_id), o mesmo formato que o GET devolve.
+    endereco = fields.Nested(EnderecoMoradiaInputSchema, allow_none=True)
 
 
 class AlunoGuardianConsentPublicSchema(BaseSchema):
@@ -73,6 +82,11 @@ class AlunoGuardianConsentPublicSchema(BaseSchema):
     guardian_consented_at = fields.DateTime(dump_default=None)
 
 
+class InstituicaoResumoSchema(BaseSchema):
+    id = fields.UUID()
+    nome = fields.String()
+
+
 class AlunoResponseSchema(BaseSchema):
     id = fields.UUID()
     nome = fields.String()
@@ -82,6 +96,7 @@ class AlunoResponseSchema(BaseSchema):
     matricula = fields.String()
     escola = fields.String(attribute="instituicao.nome", dump_default=None)
     instituicao_id = fields.UUID(dump_default=None)
+    instituicoes = fields.List(fields.Nested(InstituicaoResumoSchema), dump_default=[])
 
     status = fields.String(attribute="status.value", dump_default=None)
     signup_completed_at = fields.DateTime(dump_default=None)
@@ -93,6 +108,10 @@ class AlunoResponseSchema(BaseSchema):
     nome_responsavel = fields.String(dump_default=None)
     cpf_responsavel = fields.String(dump_default=None)
     guardian_consented_at = fields.DateTime(dump_default=None)
+
+    endereco = fields.Nested(
+        EnderecoMoradiaResponseSchema, attribute="endereco_moradia", dump_default=None
+    )
 
 
 class AlunoListResponseSchema(BaseSchema):

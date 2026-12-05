@@ -9,12 +9,37 @@ from app.core.transaction import transactional
 from app.models.base import db
 from app.models.enum import StatusOcorrencia, TipoOcorrencia, UserRole
 from app.models.ocorrencia import Ocorrencia
+from app.models.rota import RotaAluno
 from app.models.user import Gestor, User
 from app.models.viagem import Viagem
 from app.services.notificacao_service import NotificacaoService
 from app.utils import audit_logger
 
 logger = logging.getLogger(__name__)
+
+
+def _ocorrencia_da_prefeitura(ocorrencia: Ocorrencia, prefeitura_id: Any) -> bool:
+    """É da prefeitura quando o autor é dela (como no listar) ou a viagem é de uma rota dela."""
+    if ocorrencia.autor.prefeitura_id == prefeitura_id:
+        return True
+    viagem = ocorrencia.viagem
+    return (
+        viagem is not None
+        and viagem.horario_rota is not None
+        and viagem.horario_rota.rota.prefeitura_id == prefeitura_id
+    )
+
+
+def _viagem_do_autor(user: User, viagem: Viagem) -> bool:
+    """O autor reporta viagem da própria prefeitura, ou de rota em que o aluno de fora está inscrito."""
+    if viagem.horario_rota is None:
+        return False
+    rota = viagem.horario_rota.rota
+    if rota.prefeitura_id == user.prefeitura_id:
+        return True
+    if user.role != UserRole.ALUNO:
+        return False
+    return RotaAluno.query.filter_by(rota_id=rota.id, aluno_id=user.id).first() is not None
 
 
 class OcorrenciaService:
@@ -41,7 +66,7 @@ class OcorrenciaService:
         viagem_id = dados.get("viagem_id")
         if viagem_id:
             viagem = db.session.get(Viagem, viagem_id)
-            if not viagem:
+            if not viagem or not _viagem_do_autor(user, viagem):
                 raise NotFoundError("Viagem não encontrada.")
 
         with transactional():
@@ -110,10 +135,10 @@ class OcorrenciaService:
     def resolver(gestor_id: str, ocorrencia_id: str) -> Ocorrencia:
         """Gestor marca uma ocorrência como resolvida."""
 
-        get_gestor_or_403(gestor_id, "Apenas gestores podem resolver ocorrências.")
+        gestor = get_gestor_or_403(gestor_id, "Apenas gestores podem resolver ocorrências.")
 
         ocorrencia = db.session.get(Ocorrencia, ocorrencia_id)
-        if not ocorrencia:
+        if not ocorrencia or not _ocorrencia_da_prefeitura(ocorrencia, gestor.prefeitura_id):
             raise NotFoundError("Ocorrência não encontrada.")
         if ocorrencia.status == StatusOcorrencia.RESOLVIDA:
             raise ValidationError("Ocorrência já foi resolvida.")

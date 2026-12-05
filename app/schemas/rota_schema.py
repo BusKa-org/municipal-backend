@@ -15,12 +15,21 @@ class RotaPontoAddRequestSchema(BaseSchema):
 
     ponto_id = fields.String(required=True)
     ordem = fields.Integer(required=True)
+    sentido = fields.String(
+        load_default="AMBOS", validate=validate.OneOf(["AMBOS", "IDA", "VOLTA"])
+    )
 
 
 class RotaPontosAddRequestSchema(BaseSchema):
     """Schema for adding points to a route."""
 
     pontos = fields.List(fields.Nested(RotaPontoAddRequestSchema), required=True)
+
+
+class RotaInstituicoesOrdemRequestSchema(BaseSchema):
+    """Schema for replacing the institution order of a route."""
+
+    instituicao_ids = fields.List(fields.UUID(), required=True)
 
 
 class RotaHorarioCreateRequestSchema(BaseSchema):
@@ -57,6 +66,13 @@ class RotaInscricaoRequestSchema(BaseSchema):
     """Schema for route subscription action."""
 
     acao = fields.String(required=True, validate=validate.OneOf(["inscrever", "desinscrever"]))
+
+
+class MeuPontoEmbarqueRequestSchema(BaseSchema):
+    """PUT /rotas/<id>/meu-ponto-embarque"""
+
+    ponto_embarque_id = fields.UUID(load_default=None, allow_none=True)
+    ponto_desembarque_id = fields.UUID(load_default=None, allow_none=True)
 
 
 # ==========================================
@@ -102,6 +118,35 @@ class RotaDetailResponseSchema(RotaResponseSchema):
         )
 
 
+class RotaListQuerySchema(BaseSchema):
+    """GET /rotas/?limit=..&offset=..&q=..&uf=..&incluir_outras=true (tudo opcional)."""
+
+    # Padrão 100 (o máximo): as telas do gestor ainda listam tudo de uma vez.
+    limit = fields.Integer(load_default=100, validate=validate.Range(min=1, max=100))
+    offset = fields.Integer(load_default=0, validate=validate.Range(min=0))
+    q = fields.String(load_default="", validate=validate.Length(max=100))
+    uf = fields.String(load_default=None, validate=validate.Length(equal=2))
+    incluir_outras = fields.Boolean(load_default=False)
+
+
+class AberturaMunicipalRequestSchema(BaseSchema):
+    """PATCH /rotas/abertura-municipal: o gestor liga ou desliga alunos de outras prefeituras."""
+
+    aceita_alunos_de_fora = fields.Boolean(required=True)
+
+
 class RotaListResponseSchema(BaseSchema):
     items = fields.List(fields.Nested(RotaResponseSchema), required=True)
+    total = fields.Integer(required=True)
+
+
+class InstituicaoOrdemItemSchema(BaseSchema):
+    instituicao_id = fields.String()
+    nome = fields.String()
+    tipo = fields.String()
+    ordem = fields.Integer()
+
+
+class InstituicaoOrdemListResponseSchema(BaseSchema):
+    items = fields.List(fields.Nested(InstituicaoOrdemItemSchema), required=True)
     total = fields.Integer(required=True)
