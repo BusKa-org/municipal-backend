@@ -147,8 +147,9 @@ def verificar_viagens_10min(agora: datetime | None = None):
 
             viagem.aviso_10min_enviado = True
 
-        try:
-            db.session.commit()
-        except Exception as e:
-            db.session.rollback()
-            logger.error(f"Erro no Job de 10min: {e}")
+            # Grava por viagem: uma falha não desfaz o aviso (já enviado por push) das outras.
+            try:
+                db.session.commit()
+            except Exception as e:
+                db.session.rollback()
+                logger.error(f"Erro no Job de 10min (viagem {viagem.id}): {e}")
