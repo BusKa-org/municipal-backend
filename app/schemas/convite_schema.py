@@ -1,6 +1,6 @@
+from buska_core.schemas import BaseSchema
 from marshmallow import fields, validate
 
-from app.schemas.common import BaseSchema
 from app.schemas.endereco_schema import EnderecoMoradiaInputSchema
 from app.schemas.validators import validate_optional_cpf, validate_optional_phone
 

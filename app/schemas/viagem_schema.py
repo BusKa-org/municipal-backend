@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Any
 
+from buska_core.schemas import BaseSchema
 from flask import g
 from flask_jwt_extended import get_jwt_identity
 from marshmallow import (
@@ -18,7 +19,6 @@ from app.models.enum import SentidoViagem, StatusViagem, UserRole
 from app.models.geo import Instituicao
 from app.models.rota import RotaAluno, pontos_no_sentido
 from app.models.user import User
-from app.schemas.common import BaseSchema
 from app.schemas.validators import validate_uuid4
 
 # -------------------------

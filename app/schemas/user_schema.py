@@ -1,6 +1,6 @@
+from buska_core.schemas import BaseSchema
 from marshmallow import fields
 
-from app.schemas.common import BaseSchema
 from app.schemas.endereco_schema import EnderecoMoradiaResponseSchema
 
 # ==========================================

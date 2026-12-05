@@ -1,8 +1,7 @@
+from buska_core.schemas import BaseSchema, EnderecoInputSchema
 from marshmallow import fields, validate
 
-from app.schemas.common import BaseSchema
 from app.schemas.endereco_schema import (
-    EnderecoInputSchema,
     EnderecoMoradiaInputSchema,
     EnderecoMoradiaResponseSchema,
 )
