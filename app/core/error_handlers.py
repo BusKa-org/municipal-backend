@@ -1,12 +1,12 @@
 import logging
 from typing import Any
 
+from buska_core.exceptions import AppError, ValidationError
 from flask import g, jsonify, request
 from flask_jwt_extended import JWTManager
 from marshmallow.exceptions import ValidationError as MarshmallowValidationError
 from werkzeug.exceptions import HTTPException
 
-from app.core.exceptions import AppError, ValidationError
 from app.models.base import db
 from app.models.user import User
 

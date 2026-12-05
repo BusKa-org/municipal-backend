@@ -3,13 +3,14 @@
 import logging
 from datetime import UTC, datetime, timedelta
 
+from buska_core.geo import haversine_distance_meters
+
 from app.extensions import scheduler
 from app.models.base import db
 from app.models.enum import StatusViagem
 from app.models.viagem import TelemetriaViagem, Viagem
 from app.services.notificacao_service import NotificacaoService
 from app.services.viagens_service import calcular_km_percorrido
-from app.utils.geo_utils import calcular_distancia_metros
 
 logger = logging.getLogger(__name__)
 
@@ -41,7 +42,7 @@ def _sem_movimento(viagem: Viagem, agora: datetime) -> bool:
 
     ultimo = rastros[-1]
     for rastro in rastros:
-        distancia = calcular_distancia_metros(
+        distancia = haversine_distance_meters(
             float(rastro.latitude),
             float(rastro.longitude),
             float(ultimo.latitude),

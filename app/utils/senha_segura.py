@@ -8,9 +8,9 @@ import hashlib
 import logging
 
 import requests
+from buska_core.exceptions import ValidationError
 from flask import current_app
 
-from app.core.exceptions import ValidationError
 from app.utils.security import SecurityConfig
 
 logger = logging.getLogger(__name__)

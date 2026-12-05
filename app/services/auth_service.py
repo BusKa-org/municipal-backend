@@ -6,17 +6,17 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from flask import current_app
-from flask_jwt_extended import create_access_token
-from werkzeug.security import check_password_hash, generate_password_hash
-
-from app.core.exceptions import (
+from buska_core.exceptions import (
     ForbiddenError,
     RateLimitError,
     UnauthorizedError,
     ValidationError,
 )
-from app.core.transaction import transactional
+from buska_core.transaction import transactional
+from flask import current_app
+from flask_jwt_extended import create_access_token
+from werkzeug.security import check_password_hash, generate_password_hash
+
 from app.models.base import db
 from app.models.enum import UserRole, UserStatus
 from app.models.password_reset import PasswordResetToken
@@ -172,7 +172,7 @@ def request_password_reset(email_raw: str, base_url: str) -> None:
     token = secrets.token_urlsafe(32)
     expires_at = datetime.now(UTC) + timedelta(hours=1)
     reset_record = PasswordResetToken(user_id=user.id, token=token, expires_at=expires_at)
-    with transactional():
+    with transactional(db.session):
         db.session.add(reset_record)
 
     link = f"{base_url.rstrip('/')}/redefinir-senha/{token}"
@@ -208,9 +208,9 @@ def reset_password(token: str, new_password: str) -> None:
     if not record:
         raise ValidationError("Link inválido ou expirado")
     if record.is_expired():
-        # O delete fica fora do `raise`: com o `transactional()` envolvendo os
+        # O delete fica fora do `raise`: com o `transactional(db.session)` envolvendo os
         # dois, o rollback desfaria a remoção do token expirado.
-        with transactional():
+        with transactional(db.session):
             db.session.delete(record)
         raise ValidationError("Link expirado. Solicite uma nova recuperação de senha.")
 
@@ -220,11 +220,11 @@ def reset_password(token: str, new_password: str) -> None:
         # Ramo inalcançável hoje: a FK do token é ON DELETE CASCADE, então não
         # existe token cujo usuário sumiu. Mantido porque é o estreitamento de
         # tipo que o mypy exige, e trocá-lo por um cast seria pior.
-        with transactional():
+        with transactional(db.session):
             db.session.delete(record)
         raise ValidationError("Link inválido")
 
-    with transactional():
+    with transactional(db.session):
         user.senha_hash = generate_password_hash(new_password)
         user.senha_alterada_em = datetime.now(UTC)
         db.session.delete(record)
@@ -269,7 +269,7 @@ def alterar_senha(
         raise ValidationError("As senhas não coincidem")
     nova_senha = validar_senha_nova(nova_senha, email=user.email, nome=user.nome)
 
-    with transactional():
+    with transactional(db.session):
         user.senha_hash = generate_password_hash(nova_senha)
         user.senha_alterada_em = agora
         user.falhas_troca_senha = 0
@@ -291,7 +291,7 @@ def alterar_senha(
 
 def _registrar_falha_troca_senha(user: User, agora: datetime) -> None:
     """Soma a falha e trava a troca na quinta seguida. Fica gravado mesmo com o erro que vem depois."""
-    with transactional():
+    with transactional(db.session):
         user.falhas_troca_senha = (user.falhas_troca_senha or 0) + 1
         if user.falhas_troca_senha >= MAX_FALHAS_TROCA_SENHA:
             user.troca_senha_bloqueada_ate = agora + BLOQUEIO_TROCA_SENHA

@@ -8,9 +8,8 @@ import time
 from typing import Any
 
 import requests
+from buska_core.exceptions import AppError, NotFoundError, RateLimitError, ValidationError
 from requests.exceptions import ConnectionError, Timeout
-
-from app.core.exceptions import AppError, NotFoundError, RateLimitError, ValidationError
 
 logger = logging.getLogger(__name__)
 

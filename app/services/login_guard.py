@@ -11,11 +11,11 @@ e-mails de um IP só é contido pela trava de cada e-mail. Revisar com o limitad
 
 from datetime import UTC, datetime, timedelta
 
+from buska_core.exceptions import RateLimitError
+from buska_core.transaction import transactional
 from sqlalchemy import case
 from sqlalchemy.dialects.postgresql import insert
 
-from app.core.exceptions import RateLimitError
-from app.core.transaction import transactional
 from app.models.base import db
 from app.models.login_tentativa import LoginTentativa
 
@@ -65,7 +65,7 @@ def registrar_falha(email: str) -> int:
     agora = datetime.now(UTC)
     limite = agora - VALIDADE_DA_CONTAGEM
 
-    with transactional():
+    with transactional(db.session):
         # Um só comando no banco, para duas falhas ao mesmo tempo não se perderem.
         comando = (
             insert(LoginTentativa)
@@ -100,5 +100,5 @@ def limpar(email: str) -> None:
     registro = db.session.get(LoginTentativa, _chave(email))
     if registro is None:
         return
-    with transactional():
+    with transactional(db.session):
         db.session.delete(registro)
