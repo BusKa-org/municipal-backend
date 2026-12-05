@@ -1,7 +1,7 @@
 """Notification service - management notifications for users."""
 
 import logging
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from firebase_admin import messaging
@@ -11,7 +11,7 @@ from app.core.transaction import transactional
 from app.models.base import db
 from app.models.enum import StatusViagem, UserRole
 from app.models.notificacao import Notificacao
-from app.models.rota import RotaAluno
+from app.models.rota import Rota, RotaAluno
 from app.models.user import User
 from app.models.viagem import AlunosConfirmados, Viagem
 from app.utils import audit_logger
@@ -53,6 +53,29 @@ class NotificacaoService:
         return nova
 
     @staticmethod
+    def enviar_push_so_dados(usuario: User, dados: dict[str, str], collapse_key: str) -> None:
+        """Push FCM silencioso (sem `notification`), alta prioridade. Nunca levanta."""
+        if not getattr(usuario, "fcm_token", None):
+            logger.debug(f"Push de dados ignorado: {usuario.email} sem fcm_token.")
+            return
+        try:
+            mensagem_fcm = messaging.Message(
+                data=dados,
+                token=usuario.fcm_token,
+                android=messaging.AndroidConfig(
+                    priority="high",
+                    ttl=timedelta(seconds=30),
+                    collapse_key=collapse_key,
+                ),
+            )
+            messaging.send(mensagem_fcm)
+        except ValueError as e:
+            # firebase_admin levanta ValueError quando não há app inicializado.
+            logger.debug(f"Push de dados ignorado, Firebase não configurado: {e}")
+        except Exception as e:
+            logger.warning(f"Falha ao enviar push de dados para {usuario.email}: {e}")
+
+    @staticmethod
     def notificar_por_gestor(user_id: str, dados: dict[str, Any]) -> dict[str, Any]:
         user = db.session.get(User, user_id)
         if not user:
@@ -76,11 +99,24 @@ class NotificacaoService:
 
         titulo = dados.get("titulo")
         mensagem = dados.get("mensagem")
-        rota_id = dados.get("rota_id")
+        # Motorista só avisa a própria viagem: rota_id não pode ampliar o público.
+        rota_id = dados.get("rota_id") if user.role == UserRole.GESTOR else None
         viagem_id = dados.get("viagem_id")
 
         if not titulo or not mensagem:
             raise ValidationError("Título e mensagem são obrigatórios.")
+
+        # A rota ou a viagem alvo precisa ser da prefeitura de quem avisa. O público é quem está
+        # inscrito nela, mesmo que o aluno seja de outra prefeitura (quando o gestor permite).
+        if rota_id:
+            rota = db.session.get(Rota, rota_id)
+            if rota is None or rota.prefeitura_id != user.prefeitura_id:
+                raise NotFoundError("Rota não encontrada.")
+        elif viagem_id:
+            viagem_alvo = db.session.get(Viagem, viagem_id)
+            horario = viagem_alvo.horario_rota if viagem_alvo else None
+            if horario is None or horario.rota.prefeitura_id != user.prefeitura_id:
+                raise NotFoundError("Viagem não encontrada.")
 
         usuarios_notificados = set()
 
@@ -113,13 +149,29 @@ class NotificacaoService:
         }
 
     @staticmethod
-    def listar_notificacoes(user_id: str) -> list[Notificacao]:
-        """Lista avisos do usuário logado"""
+    def listar_notificacoes(
+        user_id: str, limit: int = 30, offset: int = 0, estado: str = "todas"
+    ) -> list[Notificacao]:
+        """Lista avisos do usuário logado, os mais novos primeiro, em páginas.
+
+        `estado`: "todas", "nao_lidas" ou "lidas".
+        """
+        query = Notificacao.query.filter_by(usuario_id=user_id)
+        if estado == "nao_lidas":
+            query = query.filter(Notificacao.enviada.is_(False))
+        elif estado == "lidas":
+            query = query.filter(Notificacao.enviada.is_(True))
         return (
-            Notificacao.query.filter_by(usuario_id=user_id)
-            .order_by(Notificacao.created_at.desc())
+            query.order_by(Notificacao.created_at.desc(), Notificacao.id.desc())
+            .offset(offset)
+            .limit(limit)
             .all()
         )
+
+    @staticmethod
+    def contar_nao_lidas(user_id: str) -> int:
+        """Quantos avisos o usuário ainda não leu (para o selo, sem baixar a lista)."""
+        return Notificacao.query.filter_by(usuario_id=user_id, enviada=False).count()
 
     @staticmethod
     def marcar_lida(user_id: str, notificacao_id: str) -> dict[str, str]:
@@ -133,8 +185,27 @@ class NotificacaoService:
         return {"message": "Notificação marcada como lida."}
 
     @staticmethod
+    def excluir(user_id: str, notificacao_id: str) -> dict[str, str]:
+        notificacao = db.session.get(Notificacao, notificacao_id)
+        if not notificacao or str(notificacao.usuario_id) != str(user_id):
+            raise NotFoundError("Notificação não encontrada.")
+
+        with transactional():
+            db.session.delete(notificacao)
+
+        return {"message": "Notificação excluída."}
+
+    @staticmethod
+    def excluir_todas(user_id: str) -> dict[str, str]:
+        with transactional():
+            Notificacao.query.filter_by(usuario_id=user_id).delete()
+
+        return {"message": "Notificações excluídas."}
+
+    @staticmethod
     def notificar_alunos_viagem_iniciada(viagem_id: str) -> None:
-        """Busca os alunos confirmados na viagem e dispara o aviso de partida."""
+        """Avisa a partida: quem confirmou acompanha o trajeto, os demais alunos da rota são
+        convidados a confirmar a presença."""
         # O `except` largo é deliberado: quem chama é `controlar_viagem`, e uma
         # falha de notificação não pode impedir a viagem de iniciar.
         try:
@@ -143,12 +214,33 @@ class NotificacaoService:
                     viagem_id=viagem_id, confirmacao=True
                 ).all()
 
+                ja_avisados = set()
                 for conf in confirmados:
+                    ja_avisados.add(conf.aluno_id)
                     NotificacaoService._criar_notificacao_interna(
                         usuario_id=conf.aluno_id,
                         titulo="🚌 Viagem Iniciada!",
                         mensagem="O motorista acabou de iniciar a rota. Acompanhe o trajeto no aplicativo!",
                     )
+
+                viagem = db.session.get(Viagem, viagem_id)
+                if viagem is not None and viagem.horario_rota is not None:
+                    hora = viagem.horario_rota.horario_saida.strftime("%H:%M")
+                    inscricoes = RotaAluno.query.filter_by(rota_id=viagem.horario_rota.rota_id).all()
+                    for inscricao in inscricoes:
+                        if inscricao.aluno_id in ja_avisados:
+                            continue
+                        aluno = db.session.get(User, inscricao.aluno_id)
+                        if not aluno or not getattr(aluno, "receber_notificacoes", True):
+                            continue
+                        NotificacaoService._criar_notificacao_interna(
+                            usuario_id=inscricao.aluno_id,
+                            titulo="🚌 O ônibus saiu",
+                            mensagem=(
+                                f"A viagem das {hora} começou. "
+                                "Confirme a sua presença para acompanhar o ônibus no mapa."
+                            ),
+                        )
         except Exception as e:
             logger.error(
                 f"Falha ao orquestrar notificações de início da viagem {viagem_id}: {str(e)}"

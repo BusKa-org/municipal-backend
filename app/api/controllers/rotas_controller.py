@@ -15,9 +15,14 @@ from app.schemas.ponto_schema import (
     PontoFlatListResponseSchema,
 )
 from app.schemas.rota_schema import (
+    AberturaMunicipalRequestSchema,
+    InstituicaoOrdemListResponseSchema,
+    MeuPontoEmbarqueRequestSchema,
     RotaCreateRequestSchema,
     RotaDetailResponseSchema,
     RotaInscricaoRequestSchema,
+    RotaInstituicoesOrdemRequestSchema,
+    RotaListQuerySchema,
     RotaListResponseSchema,
     RotaPontosAddRequestSchema,
     RotaResponseSchema,
@@ -34,18 +39,24 @@ ponto_models = ponto_contract.register_models(api)
 # Validation schemas (Marshmallow)
 rota_response_schema = RotaResponseSchema()
 rota_list_response_schema = RotaListResponseSchema()
+rota_list_query_schema = RotaListQuerySchema()
+abertura_request_schema = AberturaMunicipalRequestSchema()
 rota_detail_response_schema = RotaDetailResponseSchema()
 
 rota_create_request_schema = RotaCreateRequestSchema()
 rota_update_request_schema = RotaUpdateRequestSchema()
 inscricao_request_schema = RotaInscricaoRequestSchema()
 pontos_add_request_schema = RotaPontosAddRequestSchema()
+meu_ponto_request_schema = MeuPontoEmbarqueRequestSchema()
 
 horario_create_request_schema = HorarioCreateRequestSchema()
 horario_response_schema = HorarioResponseSchema()
 horario_list_response_schema = HorarioListResponseSchema()
 
 ponto_flat_list_response_schema = PontoFlatListResponseSchema()
+
+ordem_request_schema = RotaInstituicoesOrdemRequestSchema()
+ordem_response_schema = InstituicaoOrdemListResponseSchema()
 
 
 @api.route("/")
@@ -55,7 +66,15 @@ class RotasListResource(Resource):
     @jwt_required()
     def get(self) -> tuple[dict[str, Any], int]:
         current_user_id = get_jwt_identity()
-        rotas = rotas_service.list_all_rotas(current_user_id)
+        filtros = rota_list_query_schema.load(request.args.to_dict())
+        rotas = rotas_service.list_all_rotas(
+            current_user_id,
+            filtros["limit"],
+            filtros["offset"],
+            filtros["q"],
+            filtros["uf"],
+            filtros["incluir_outras"],
+        )
         return (
             rota_list_response_schema.dump(list_envelope(rotas)),
             200,
@@ -72,6 +91,25 @@ class RotasListResource(Resource):
 
         rota = rotas_service.create_rota(current_user_id, payload)
         return rota_response_schema.dump(rota), 201
+
+
+@api.route("/abertura-municipal")
+class AberturaMunicipalResource(Resource):
+    @api.doc("get_abertura_municipal")
+    @jwt_required()
+    def get(self) -> tuple[dict[str, Any], int]:
+        """(Gestor) Se a prefeitura aceita alunos de outras prefeituras"""
+        return rotas_service.get_abertura_municipal(get_jwt_identity()), 200
+
+    @api.doc("set_abertura_municipal")
+    @jwt_required()
+    def patch(self) -> tuple[dict[str, Any], int]:
+        """(Gestor) Liga ou desliga a entrada de alunos de outras prefeituras"""
+        payload = abertura_request_schema.load(request.get_json(silent=True) or {})
+        resposta = rotas_service.set_abertura_municipal(
+            get_jwt_identity(), payload["aceita_alunos_de_fora"]
+        )
+        return resposta, 200
 
 
 @api.route("/me")
@@ -111,7 +149,10 @@ class RotaPontosResource(Resource):
     @jwt_required()
     def get(self, id: str) -> tuple[dict[str, Any], int]:
         current_user_id = get_jwt_identity()
-        pontos = rotas_service.get_pontos_by_rota(current_user_id, id)
+        sentido = request.args.get("sentido", "").upper()
+        if sentido not in ("IDA", "VOLTA"):
+            sentido = None
+        pontos = rotas_service.get_pontos_by_rota(current_user_id, id, sentido)
         return (
             ponto_flat_list_response_schema.dump(list_envelope(pontos)),
             200,
@@ -128,6 +169,54 @@ class RotaPontosResource(Resource):
 
         rotas_service.add_ponto(current_user_id, id, payload)
         return {"message": "Pontos adicionados com sucesso"}, 200
+
+
+@api.route("/<string:id>/meu-ponto-embarque")
+class RotaMeuPontoEmbarqueResource(Resource):
+    @api.doc("get_meu_ponto_embarque")
+    @api.response(200, "Success", models["rota_meu_ponto_embarque_response"])
+    @jwt_required()
+    def get(self, id: str) -> tuple[dict[str, Any], int]:
+        return rotas_service.get_meu_ponto_embarque(get_jwt_identity(), id), 200
+
+    @api.doc("set_meu_ponto_embarque")
+    @api.expect(models["rota_meu_ponto_embarque_request"])
+    @api.response(200, "Success", models["rota_meu_ponto_embarque_response"])
+    @jwt_required()
+    def put(self, id: str) -> tuple[dict[str, Any], int]:
+        data = request.get_json(silent=True) or {}
+        payload = meu_ponto_request_schema.load(data)
+        return rotas_service.set_meu_ponto_embarque(get_jwt_identity(), id, payload), 200
+
+    @api.doc("delete_meu_ponto_embarque")
+    @api.response(200, "Success", models["rota_meu_ponto_embarque_response"])
+    @jwt_required()
+    def delete(self, id: str) -> tuple[dict[str, Any], int]:
+        return rotas_service.esquecer_meu_ponto_embarque(get_jwt_identity(), id), 200
+
+
+@api.route("/<string:id>/instituicoes/ordem")
+class RotaInstituicoesOrdemResource(Resource):
+    @api.doc("get_rota_instituicoes_ordem")
+    @api.response(200, "Success", models["rota_instituicoes_ordem_response"])
+    @jwt_required()
+    def get(self, id: str) -> tuple[dict[str, Any], int]:
+        current_user_id = get_jwt_identity()
+        itens = rotas_service.get_ordem_instituicoes(current_user_id, id)
+        return ordem_response_schema.dump(list_envelope(itens)), 200
+
+    @api.doc("set_rota_instituicoes_ordem")
+    @api.expect(models["rota_instituicoes_ordem_request"])
+    @api.response(200, "Success", models["rota_instituicoes_ordem_response"])
+    @jwt_required()
+    def put(self, id: str) -> tuple[dict[str, Any], int]:
+        current_user_id = get_jwt_identity()
+        data = request.get_json(silent=True) or {}
+        payload = ordem_request_schema.load(data)
+        itens = rotas_service.set_ordem_instituicoes(
+            current_user_id, id, payload["instituicao_ids"]
+        )
+        return ordem_response_schema.dump(list_envelope(itens)), 200
 
 
 @api.route("/<string:id>/horarios")

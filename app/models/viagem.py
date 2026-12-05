@@ -31,17 +31,31 @@ class Viagem(db.Model):
     inicio_real = db.Column(db.DateTime(timezone=True), nullable=True)
     fim_real = db.Column(db.DateTime(timezone=True), nullable=True)
     km_real = db.Column(db.Numeric(10, 2), nullable=True)
+    # O motorista confirmou depois que a viagem foi feita, sem ter registrado pelo app.
+    realizada_sem_app = db.Column(db.Boolean, nullable=False, server_default="false")
+    # Motivo informado por quem cancelou (motorista ou gestor). Aparece para alunos e motorista.
+    motivo_cancelamento = db.Column(db.String(200), nullable=True)
 
     motorista_lat = db.Column(db.Numeric(10, 8), nullable=True)
     motorista_lon = db.Column(db.Numeric(11, 8), nullable=True)
     motorista_gps_hora = db.Column(db.DateTime(timezone=True), nullable=True)
+    localizacao_solicitada_em = db.Column(db.DateTime(timezone=True), nullable=True)
+    # Demo: último pedido de um aluno para quem está no ônibus compartilhar a localização.
+    pedido_colaborativo_em = db.Column(db.DateTime(timezone=True), nullable=True)
     # it must change to a version 2
     aviso_24h_enviado = db.Column(db.Boolean, default=False, nullable=False)
     aviso_10min_enviado = db.Column(db.Boolean, default=False, nullable=False)
+    # Avisou o motorista que o ônibus está parado. Volta a false quando ele se mexe de novo.
+    aviso_parada_enviado = db.Column(db.Boolean, server_default="false", nullable=False)
 
     created_at = db.Column(db.DateTime(timezone=True), server_default=db.func.now())
     updated_at = db.Column(
         db.DateTime(timezone=True), server_default=db.func.now(), onupdate=db.func.now()
+    )
+
+    __table_args__ = (
+        # Uma viagem por horário em cada dia. Linhas com horario_rota_id nulo não colidem.
+        db.UniqueConstraint("horario_rota_id", "data", name="uq_viagem_horario_data"),
     )
 
     horario_rota = relationship("HorarioRota")
@@ -78,7 +92,10 @@ class ViagemPonto(db.Model):
     visitado = db.Column(db.Boolean, server_default="false")
 
     chegada_estimada = db.Column(db.DateTime(timezone=True), nullable=True)
+    # Hora em que o app do motorista percebeu a chegada (hora do aparelho).
     chegada_real = db.Column(db.DateTime(timezone=True), nullable=True)
+    # Como a chegada foi registrada: auto, manual ou conferencia.
+    origem_chegada = db.Column(db.String(20), nullable=True)
 
     aviso_aproximacao_enviado = db.Column(db.Boolean, server_default="false", nullable=False)
 
@@ -141,3 +158,21 @@ class TelemetriaViagem(db.Model):
         "Viagem",
         backref=db.backref("rastros_telemetria", lazy="dynamic", cascade="all, delete-orphan"),
     )
+
+
+class ViagemRelato(db.Model):
+    """Demo: posição que um aluno a bordo compartilha. É apagada quando a viagem acaba."""
+
+    __tablename__ = "viagem_relato"
+
+    viagem_id = db.Column(
+        UUID(as_uuid=True), db.ForeignKey("viagem.id", ondelete="CASCADE"), primary_key=True
+    )
+    aluno_id = db.Column(
+        UUID(as_uuid=True), db.ForeignKey("aluno.usuario_id", ondelete="CASCADE"), primary_key=True
+    )
+    latitude = db.Column(db.Float, nullable=False)
+    longitude = db.Column(db.Float, nullable=False)
+    # Erro estimado pelo próprio celular, em metros.
+    precisao_m = db.Column(db.Float, nullable=False)
+    recebido_em = db.Column(db.DateTime(timezone=True), nullable=False)
