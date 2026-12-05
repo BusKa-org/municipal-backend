@@ -177,12 +177,16 @@ def alterar_senha(
 
 def _avisar_troca_de_senha(user: User, quando: datetime) -> None:
     """Quem não trocou a senha precisa saber na hora. Falha aqui não desfaz a troca."""
-    with transactional(db.session):
-        NotificacaoService._criar_notificacao_interna(
-            usuario_id=str(user.id),
-            titulo="Senha alterada",
-            mensagem="A senha da sua conta foi alterada. Se não foi você, recupere sua conta agora.",
-        )
+    try:
+        with transactional(db.session):
+            NotificacaoService._criar_notificacao_interna(
+                usuario_id=str(user.id),
+                titulo="Senha alterada",
+                mensagem="A senha da sua conta foi alterada. Se não foi você, recupere sua conta agora.",
+            )
+    except Exception:
+        # Sem a notificação o e-mail de segurança ainda precisa sair.
+        logger.exception("Não foi possível criar a notificação de senha alterada para %s", user.id)
     _avisar_troca_de_senha_por_email(user, quando)
 
 
