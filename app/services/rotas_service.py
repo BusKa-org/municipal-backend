@@ -299,8 +299,10 @@ def _ponto_resumo(ponto: Ponto | None) -> dict[str, Any] | None:
 def _padroes_resposta(inscricao: RotaAluno) -> dict[str, Any]:
     return {
         "rota_id": str(inscricao.rota_id),
-        "ponto_embarque": _ponto_resumo(inscricao.ponto_embarque_padrao),
-        "ponto_desembarque": _ponto_resumo(inscricao.ponto_desembarque_padrao),
+        "ponto_embarque": _ponto_resumo(inscricao.ponto_embarque_padrao),  # type: ignore[arg-type, unused-ignore]
+        "ponto_desembarque": _ponto_resumo(
+            inscricao.ponto_desembarque_padrao  # type: ignore[arg-type, unused-ignore]
+        ),
     }
 
 
@@ -475,8 +477,8 @@ def add_ponto(gestor_id: str, rota_id: str, data: dict[str, Any]) -> None:
                     raise ForbiddenError(f"O ponto {ponto_id} pertence a outra prefeitura")
 
                 novo_rota_ponto = RotaPonto(
-                        rota_id=rota.id, ponto_id=ponto_id, ordem=ordem, sentido=sentido
-                    )
+                    rota_id=rota.id, ponto_id=ponto_id, ordem=ordem, sentido=sentido
+                )
                 db.session.add(novo_rota_ponto)
 
             # Case 2: Create new point with coordinates

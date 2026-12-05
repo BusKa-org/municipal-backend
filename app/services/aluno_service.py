@@ -373,7 +373,7 @@ def _definir_instituicoes(aluno: Aluno, instituicao_ids: list[Any]) -> None:
             )
         escolhidas.append(instituicao)
     aluno.instituicao_id = escolhidas[0].id
-    aluno.instituicoes_extras = escolhidas[1:]
+    aluno.instituicoes_extras = escolhidas[1:]  # type: ignore[assignment, unused-ignore]
 
 
 def update_me(user_id: str, data: dict[str, Any]) -> Aluno:

@@ -10,7 +10,8 @@ CABECALHO_COOKIE = "X-Sessao-Cookie"
 
 
 def pede_cookie() -> bool:
-    return request.headers.get(CABECALHO_COOKIE) == "1"
+    valor: str | None = request.headers.get(CABECALHO_COOKIE)
+    return valor == "1"
 
 
 def resposta_com_cookie(corpo: dict[str, Any]) -> Response:

@@ -87,7 +87,8 @@ def registrar_falha(email: str) -> int:
         espera = espera_em_segundos(falhas)
         if espera > 0:
             registro = db.session.get(LoginTentativa, chave)
-            registro.bloqueado_ate = agora + timedelta(seconds=espera)
+            if registro is not None:
+                registro.bloqueado_ate = agora + timedelta(seconds=espera)
 
         # Limpeza de quem sumiu: mantém a tabela pequena mesmo com e-mails inventados.
         LoginTentativa.query.filter(LoginTentativa.atualizado_em < limite).delete()
