@@ -54,7 +54,8 @@ run:
 # Espelha a produção: os jobs rodam em um processo separado da API, nunca
 # dentro dela. Rode em outro terminal, junto com o `make run`.
 scheduler:
-	@export RUN_SCHEDULER=true; \
+	@# FLASK_DEBUG=0: com o FLASK_DEBUG=true do .env o flask-apscheduler não dá start e o processo sai.
+	@export RUN_SCHEDULER=true FLASK_DEBUG=0; \
 	if [ -n "$$VIRTUAL_ENV" ]; then \
 		python -m app.scheduler_main; \
 	else \
