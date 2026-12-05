@@ -1,0 +1,58 @@
+# ADR 0002: Adopt buska-core v0.3.0 for the shared plumbing
+
+Status: Proposed
+Date: 2026-12-05
+
+## Context
+
+municipal-backend and corporate-backend kept separate copies of the same
+plumbing: exceptions, error handlers, transactions, validation, e-mail,
+logging, security headers, app bootstrap, scheduler wiring, auth mechanics,
+model columns and test helpers. Fixes landed in one copy and not the other.
+[buska-core](https://github.com/BusKa-org/buska-core) v0.3.0 now holds one copy
+of all of that.
+
+## Decision
+
+municipal-backend imports those pieces from buska-core and keeps only what is
+municipal: routes, trips, boarding, invites, notification fan-out, the job list,
+e-mail templates, the guardian-consent login rule, and the concrete models
+(tables, tenant FK, role/status enums), now built on buska-core's mixins.
+
+buska-core is not on a package index. The version is pinned in
+`.buska-core-version`; `make fetch-buska-core` (local) and the shared
+`fetch-buska-core` action (CI) download the release wheel into `vendor/`, and
+`[tool.uv.sources]` points at that file.
+
+## Trade-offs accepted
+
+- **Open password-reset links stop working.** buska-core stores only the
+  SHA-256 of a reset token. The migration deletes the plaintext rows instead of
+  converting them (a plaintext token cannot be hashed back from the link the
+  user already has, and keeping both columns would keep the leak). Users ask for
+  a new link.
+- **A new reset request replaces earlier links**, and a reset now applies the
+  same password rules as a password change (common/breached passwords refused).
+- **Website login in development needs explicit `CORS_ORIGINS`.** buska-core
+  refuses credentialed CORS with a `*` origin, so the httpOnly session cookie
+  only works when the site origin is listed. `.env.example` now sets it.
+- **5xx error bodies are generic.** The detail is logged, not returned.
+- **Audit logs no longer carry e-mail or client IP** (buska-core's LGPD default).
+- **Passwords keep being trimmed** at the schema (`metadata={"strip": True}`),
+  unlike buska-core's default: existing hashes were made from trimmed input.
+- **Bumping buska-core is a two-file change** (`.buska-core-version` and the
+  wheel filename in `pyproject.toml`) plus `uv lock`, since the lock pins the
+  wheel's hash.
+
+## Rejected options
+
+- **Keep the local copies.** Every fix would keep landing twice, or once.
+- **Publish buska-core to PyPI or run a private index.** More infrastructure
+  than one wheel per release needs.
+- **Re-export shims (`app/core/exceptions.py` importing from buska-core).**
+  Two names for the same thing; imports point at buska-core directly instead.
+
+## Open questions / call for comments
+
+- Should password trimming move into buska-core as an option, or should
+  municipal stop trimming once old hashes are rotated out?
