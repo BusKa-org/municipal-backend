@@ -3,7 +3,7 @@
 # .pre-commit-config.yaml: arquivo de segredo, credencial colada no código e chave privada.
 #
 #   scripts/hook-segredos.sh staged   o que está no commit (hook pre-commit)
-#   scripts/hook-segredos.sh push     tudo que ainda não está no origin/demo (hook pre-push)
+#   scripts/hook-segredos.sh push     tudo que ainda não está no origin/main (hook pre-push)
 #
 # Instalação: scripts/instalar-hook-de-segredos.sh
 set -euo pipefail
@@ -23,7 +23,7 @@ if [ "$modo" = "staged" ]; then
   fi
   ESCOPO=(--files $ARQUIVOS)
 else
-  BASE=$(git merge-base HEAD origin/demo 2>/dev/null || git rev-list --max-parents=0 HEAD | tail -n 1)
+  BASE=$(git merge-base HEAD origin/main 2>/dev/null || git rev-list --max-parents=0 HEAD | tail -n 1)
   ESCOPO=(--from-ref "$BASE" --to-ref HEAD)
 fi
 

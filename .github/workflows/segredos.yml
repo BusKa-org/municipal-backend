@@ -5,7 +5,7 @@ name: Segredos
 on:
   pull_request:
   push:
-    branches: [demo, main]
+    branches: [demo, dev, main]
 
 jobs:
   segredos:

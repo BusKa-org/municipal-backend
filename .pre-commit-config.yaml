@@ -85,7 +85,6 @@ repos:
         exclude: >-
           (?x)(^|/)(
           \.env\.example
-          |env\.demo\.example
           |debug\.keystore
           |.*\.fake\.json
           )$
@@ -105,4 +104,3 @@ repos:
         types: [text]
         # Modelos e README trazem valores de exemplo, como JWT_SECRET_KEY=troque-por-um-valor.
         exclude: ^(\.pre-commit-config\.yaml|\.github/workflows/segredos\.yml|uv\.lock|README\.md|.*\.example)$
-
