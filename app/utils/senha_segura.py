@@ -11,8 +11,6 @@ import requests
 from buska_core.exceptions import ValidationError
 from flask import current_app
 
-from app.utils.security import SecurityConfig
-
 logger = logging.getLogger(__name__)
 
 TAMANHO_MAXIMO = 128
@@ -60,7 +58,7 @@ def senha_vazada(senha: str) -> bool:
 
 def validar_senha_nova(senha: str, email: str = "", nome: str = "") -> str:
     """Devolve a senha se for aceitável. Senão levanta ValidationError dizendo o que ajustar."""
-    minimo = SecurityConfig.MIN_PASSWORD_LENGTH
+    minimo = 8
     if len(senha) < minimo:
         raise ValidationError(f"A nova senha deve ter no mínimo {minimo} caracteres")
     if len(senha) > TAMANHO_MAXIMO:

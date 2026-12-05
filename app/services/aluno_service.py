@@ -13,17 +13,18 @@ from buska_core.exceptions import (
     ValidationError,
 )
 from buska_core.transaction import transactional
+from buska_core.validation import validate_cpf, validate_email, validate_password
 from flask import current_app
 from sqlalchemy.exc import IntegrityError
 from werkzeug.security import generate_password_hash
 
 from app.core.authz import get_gestor_or_403
+from app.extensions import audit_logger
 from app.models.base import db
 from app.models.enum import UserRole, UserStatus
 from app.models.geo import Endereco, Instituicao, Ponto
 from app.models.user import Aluno, Gestor, User
 from app.services.notificacao_service import NotificacaoService
-from app.utils import audit_logger, validate_cpf, validate_email, validate_password
 from app.utils.email_sender import send_email
 from app.utils.email_template import montar_email_html
 

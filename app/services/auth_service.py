@@ -13,17 +13,18 @@ from buska_core.exceptions import (
     ValidationError,
 )
 from buska_core.transaction import transactional
+from buska_core.validation import validate_email, validate_password
 from flask import current_app
 from flask_jwt_extended import create_access_token
 from werkzeug.security import check_password_hash, generate_password_hash
 
+from app.extensions import audit_logger
 from app.models.base import db
 from app.models.enum import UserRole, UserStatus
 from app.models.password_reset import PasswordResetToken
 from app.models.user import Aluno, User
 from app.services import login_guard
 from app.services.notificacao_service import NotificacaoService
-from app.utils import audit_logger, validate_email, validate_password
 from app.utils.email_sender import send_email
 from app.utils.email_template import montar_email_html
 from app.utils.senha_segura import validar_senha_nova
@@ -214,7 +215,7 @@ def reset_password(token: str, new_password: str) -> None:
             db.session.delete(record)
         raise ValidationError("Link expirado. Solicite uma nova recuperação de senha.")
 
-    new_password = validate_password(new_password, "Nova senha")
+    new_password = validate_password(new_password, field_name="Nova senha")
     user = db.session.get(User, record.user_id)
     if not user:
         # Ramo inalcançável hoje: a FK do token é ON DELETE CASCADE, então não

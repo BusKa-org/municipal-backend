@@ -10,10 +10,12 @@ from buska_core.exceptions import (
     ValidationError,
 )
 from buska_core.transaction import transactional
+from buska_core.validation import validate_uuid
 from sqlalchemy import case, or_
 from sqlalchemy.orm import joinedload
 
 from app.core.authz import exigir_motorista_e_onibus_da_prefeitura
+from app.extensions import audit_logger
 from app.models.base import db
 from app.models.enum import DiaDaSemana, SentidoViagem, StatusViagem, UserRole
 from app.models.geo import Instituicao, Ponto
@@ -30,7 +32,6 @@ from app.models.rota import (
 from app.models.user import User
 from app.models.viagem import Viagem
 from app.services.viagens_service import gerar_viagens_da_rota
-from app.utils import audit_logger, validate_uuid
 
 logger = logging.getLogger(__name__)
 

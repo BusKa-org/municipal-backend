@@ -18,7 +18,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import contains_eager, joinedload, selectinload
 
 from app.core.authz import exigir_motorista_e_onibus_da_prefeitura
-from app.extensions import scheduler
+from app.extensions import audit_logger, scheduler
 from app.models.base import db
 from app.models.enum import DiaDaSemana, SentidoViagem, StatusViagem, UserRole
 from app.models.geo import Instituicao, Ponto
@@ -36,7 +36,6 @@ from app.models.viagem import AlunosConfirmados, TelemetriaViagem, Viagem, Viage
 from app.services.notificacao_service import NotificacaoService
 from app.tasks.expiracao_tasks import MOTIVO_NAO_REALIZADA
 from app.tasks.viagem_tasks import realizar_auto_checkin
-from app.utils import audit_logger
 
 logger = logging.getLogger(__name__)
 

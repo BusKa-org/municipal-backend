@@ -10,12 +10,14 @@ from typing import Any
 
 from buska_core.exceptions import ConflictError, NotFoundError, RateLimitError, ValidationError
 from buska_core.transaction import transactional
+from buska_core.validation import validate_cpf, validate_email, validate_password, validate_uuid
 from flask import current_app
 from marshmallow.exceptions import ValidationError as MarshmallowValidationError
 from sqlalchemy import update
 from werkzeug.security import generate_password_hash
 
 from app.core.authz import get_gestor_or_403
+from app.extensions import audit_logger
 from app.models.base import db
 from app.models.convite import (
     ACEITO,
@@ -32,7 +34,6 @@ from app.models.rota import Rota, RotaAluno
 from app.models.user import Aluno, User
 from app.schemas.validators import validate_phone
 from app.services import aluno_service
-from app.utils import audit_logger, validate_cpf, validate_email, validate_password, validate_uuid
 from app.utils.email_sender import mail_configurado, send_email
 from app.utils.email_template import montar_email_html
 

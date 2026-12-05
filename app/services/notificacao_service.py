@@ -8,13 +8,13 @@ from buska_core.exceptions import ForbiddenError, NotFoundError, ValidationError
 from buska_core.transaction import transactional
 from firebase_admin import messaging
 
+from app.extensions import audit_logger
 from app.models.base import db
 from app.models.enum import StatusViagem, UserRole
 from app.models.notificacao import Notificacao
 from app.models.rota import Rota, RotaAluno
 from app.models.user import User
 from app.models.viagem import AlunosConfirmados, Viagem
-from app.utils import audit_logger
 
 logger = logging.getLogger(__name__)
 

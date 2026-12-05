@@ -11,14 +11,15 @@ from buska_core.exceptions import (
     ValidationError,
 )
 from buska_core.transaction import transactional
+from buska_core.validation import validate_cpf, validate_email, validate_password
 from werkzeug.security import generate_password_hash
 
 from app.core.authz import get_gestor_or_403, get_user_or_404
+from app.extensions import audit_logger
 from app.models.base import db
 from app.models.enum import UserRole, UserStatus
 from app.models.user import Aluno, Motorista, User
 from app.services import auth_service
-from app.utils import audit_logger, validate_cpf, validate_email, validate_password
 
 logger = logging.getLogger(__name__)
 

@@ -7,6 +7,7 @@ from buska_core.exceptions import ForbiddenError, NotFoundError, ValidationError
 from buska_core.transaction import transactional
 
 from app.core.authz import get_gestor_or_403
+from app.extensions import audit_logger
 from app.models.base import db
 from app.models.enum import StatusOcorrencia, TipoOcorrencia, UserRole
 from app.models.ocorrencia import Ocorrencia
@@ -14,7 +15,6 @@ from app.models.rota import RotaAluno
 from app.models.user import Gestor, User
 from app.models.viagem import Viagem
 from app.services.notificacao_service import NotificacaoService
-from app.utils import audit_logger
 
 logger = logging.getLogger(__name__)
 
