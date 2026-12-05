@@ -8,7 +8,6 @@ from app.models.enum import StatusViagem
 from app.models.rota import RotaAluno
 from app.models.user import Aluno, User
 from app.models.viagem import AlunosConfirmados, Viagem
-from app.services import localizacao_colaborativa_service
 from app.services.notificacao_service import NotificacaoService
 
 logger = logging.getLogger(__name__)
@@ -137,16 +136,13 @@ def verificar_viagens_10min(agora: datetime | None = None):
                 )
 
             hora = _inicio_da_viagem(viagem).strftime("%H:%M")
-            extra = ""
-            if localizacao_colaborativa_service.ativa():
-                extra = " Se estiver no ônibus, toque em Compartilhar localização no app."
             for conf in confirmados:
                 aluno_user = db.session.get(User, conf.aluno_id)
                 if aluno_user and getattr(aluno_user, "receber_notificacoes", True):
                     NotificacaoService._criar_notificacao_interna(
                         usuario_id=aluno_user.id,
                         titulo="🚌 Seu ônibus sai em 10 minutos",
-                        mensagem=f"A viagem sai às {hora}. Vá para o seu ponto de embarque!{extra}",
+                        mensagem=f"A viagem sai às {hora}. Vá para o seu ponto de embarque!",
                     )
 
             viagem.aviso_10min_enviado = True

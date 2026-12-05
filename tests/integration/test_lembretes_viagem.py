@@ -101,3 +101,19 @@ def test_aviso_de_10_minutos_espera_a_hora_certa(
 
     assert Notificacao.query.count() == 0
     assert _db.session.get(Viagem, viagem.id).aviso_10min_enviado is False
+
+
+def test_aviso_de_10_minutos_chega_aos_alunos_mesmo_sem_motorista(
+    app, _db, aluno, rota, rota_aluno, horario_rota, motorista
+):
+    viagem, saida = _viagem_amanha_as_6h(_db, horario_rota, motorista)
+    viagem.motorista_id = None
+    _db.session.add(
+        AlunosConfirmados(viagem_id=viagem.id, aluno_id=aluno.user.id, confirmacao=True)
+    )
+    _db.session.commit()
+
+    _rodar(app, verificar_viagens_10min, saida - timedelta(minutes=5))
+
+    assert Notificacao.query.filter_by(usuario_id=aluno.user.id).count() == 1
+    assert _db.session.get(Viagem, viagem.id).aviso_10min_enviado is True

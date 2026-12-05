@@ -730,9 +730,9 @@ def list_viagens_motorista(
         query = query.filter(HorarioRota.rota_id == rota_id)
 
     if periodo == "proximas":
-        query = query.filter(or_(Viagem.status == StatusViagem.EM_ANDAMENTO, ainda_aberta)).order_by(
-            Viagem.data.asc(), HorarioRota.horario_saida.asc(), Viagem.id.asc()
-        )
+        query = query.filter(
+            or_(Viagem.status == StatusViagem.EM_ANDAMENTO, ainda_aberta)
+        ).order_by(Viagem.data.asc(), HorarioRota.horario_saida.asc(), Viagem.id.asc())
     else:
         if periodo == "historico":
             query = query.filter(ja_passou)
@@ -1173,21 +1173,13 @@ def atualizar_localizacao(user_id: str, viagem_id: str, data: dict) -> dict:
 
     agora = datetime.now(UTC)
     observadores = _info_observadores(viagem, agora)
-    return registrar_posicao_da_viagem(
-        viagem, data["latitude"], data["longitude"], agora, observadores
-    )
 
-
-def registrar_posicao_da_viagem(
-    viagem: Viagem, latitude: Any, longitude: Any, agora: datetime, observadores: dict
-) -> dict:
-    """Grava a posição do ônibus, guarda a telemetria e avisa os alunos do próximo ponto."""
-    viagem.motorista_lat = latitude
-    viagem.motorista_lon = longitude
+    viagem.motorista_lat = data["latitude"]
+    viagem.motorista_lon = data["longitude"]
     viagem.motorista_gps_hora = agora
 
     rastro = TelemetriaViagem(
-        viagem_id=viagem.id, latitude=latitude, longitude=longitude, timestamp=agora
+        viagem_id=viagem.id, latitude=data["latitude"], longitude=data["longitude"], timestamp=agora
     )
     db.session.add(rastro)
     db.session.commit()
@@ -1208,8 +1200,8 @@ def registrar_posicao_da_viagem(
     ponto_geo = proximo_ponto.ponto
 
     distancia_metros = calcular_distancia_metros(
-        float(latitude),
-        float(longitude),
+        float(data["latitude"]),
+        float(data["longitude"]),
         float(ponto_geo.latitude),
         float(ponto_geo.longitude),
     )
