@@ -12,6 +12,7 @@ from buska_core.exceptions import (
     UnauthorizedError,
     ValidationError,
 )
+from buska_core.notifications import send_email
 from buska_core.transaction import transactional
 from buska_core.validation import validate_email, validate_password
 from flask import current_app
@@ -25,8 +26,7 @@ from app.models.password_reset import PasswordResetToken
 from app.models.user import Aluno, User
 from app.services import login_guard
 from app.services.notificacao_service import NotificacaoService
-from app.utils.email_sender import send_email
-from app.utils.email_template import montar_email_html
+from app.utils.email_template import LOGO_INLINE, montar_email_html
 from app.utils.senha_segura import validar_senha_nova
 
 logger = logging.getLogger(__name__)
@@ -199,7 +199,7 @@ def request_password_reset(email_raw: str, base_url: str) -> None:
         subject=subject,
         body_plain=body_plain,
         body_html=body_html,
-        logo_inline=True,
+        inline_images=LOGO_INLINE,
     )
 
 
@@ -334,7 +334,7 @@ def _avisar_troca_de_senha_por_email(user: User, quando: datetime) -> None:
                     current_app.config.get("FRONTEND_URL") or "https://buska.lsd.ufcg.edu.br"
                 ),
             ),
-            logo_inline=True,
+            inline_images=LOGO_INLINE,
         )
     except Exception:
         logger.exception("Não foi possível enviar o e-mail de senha alterada para %s", user.id)

@@ -12,6 +12,7 @@ from buska_core.exceptions import (
     NotFoundError,
     ValidationError,
 )
+from buska_core.notifications import send_email
 from buska_core.transaction import transactional
 from buska_core.validation import validate_cpf, validate_email, validate_password
 from flask import current_app
@@ -25,8 +26,7 @@ from app.models.enum import UserRole, UserStatus
 from app.models.geo import Endereco, Instituicao, Ponto
 from app.models.user import Aluno, Gestor, User
 from app.services.notificacao_service import NotificacaoService
-from app.utils.email_sender import send_email
-from app.utils.email_template import montar_email_html
+from app.utils.email_template import LOGO_INLINE, montar_email_html
 
 logger = logging.getLogger(__name__)
 
@@ -70,7 +70,7 @@ def enviar_email_consentimento_responsavel(aluno: Aluno) -> None:
             subject=subject,
             body_plain=body_plain,
             body_html=body_html,
-            logo_inline=True,
+            inline_images=LOGO_INLINE,
         )
     except Exception:
         logger.exception("Failed to send guardian consent email for aluno %s", aluno.id)

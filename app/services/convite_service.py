@@ -9,6 +9,7 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from buska_core.exceptions import ConflictError, NotFoundError, RateLimitError, ValidationError
+from buska_core.notifications import mail_configured, send_email
 from buska_core.transaction import transactional
 from buska_core.validation import validate_cpf, validate_email, validate_password, validate_uuid
 from flask import current_app
@@ -34,8 +35,7 @@ from app.models.rota import Rota, RotaAluno
 from app.models.user import Aluno, User
 from app.schemas.validators import validate_phone
 from app.services import aluno_service
-from app.utils.email_sender import mail_configurado, send_email
-from app.utils.email_template import montar_email_html
+from app.utils.email_template import LOGO_INLINE, montar_email_html
 
 logger = logging.getLogger(__name__)
 
@@ -556,7 +556,7 @@ def processar_envios() -> int:
         return 0
 
     em_desenvolvimento = os.getenv("FLASK_ENV", "development") == "development"
-    if not mail_configurado() and not em_desenvolvimento:
+    if not mail_configured() and not em_desenvolvimento:
         logger.warning("E-mail não configurado: convites continuam na fila.")
         return 0
 
@@ -574,7 +574,7 @@ def processar_envios() -> int:
         token, pin = gerar_token_e_pin(convite)
         link = f"{frontend_url.rstrip('/')}/convite/{token}"
 
-        if mail_configurado():
+        if mail_configured():
             assunto, texto, pagina = _montar_email(convite, link, pin, frontend_url)
             try:
                 send_email(
@@ -582,7 +582,7 @@ def processar_envios() -> int:
                     subject=assunto,
                     body_plain=texto,
                     body_html=pagina,
-                    logo_inline=True,
+                    inline_images=LOGO_INLINE,
                 )
             except Exception:
                 convite.envio_tentativas += 1
