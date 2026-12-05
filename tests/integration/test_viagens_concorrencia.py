@@ -1,5 +1,4 @@
-from datetime import date, timedelta
-from datetime import time as hora
+from datetime import date, time as hora, timedelta
 from unittest.mock import patch
 
 import pytest
@@ -47,7 +46,7 @@ def test_lote_pula_so_a_viagem_que_colidiu_e_cria_as_outras(_db, gestor, rota):
     _horario_operando_em(_db, rota, alvo, hora=hora(17, 0))
     chamadas = []
 
-    def popular_colidindo_na_primeira(viagem, rota_obj):
+    def popular_colidindo_na_primeira(viagem, rota_obj, horario):
         chamadas.append(viagem)
         if len(chamadas) == 1:
             raise IntegrityError("insert", {}, Exception("uq_viagem_horario_data"))
@@ -61,9 +60,7 @@ def test_lote_pula_so_a_viagem_que_colidiu_e_cria_as_outras(_db, gestor, rota):
     assert Viagem.query.filter_by(data=alvo).count() == 1
 
 
-def test_confirmar_presenca_em_viagem_finalizada_e_recusado(
-    _db, aluno, rota_aluno, horario_rota
-):
+def test_confirmar_presenca_em_viagem_finalizada_e_recusado(_db, aluno, rota_aluno, horario_rota):
     viagem = _viagem(_db, horario_rota, date.today(), status=StatusViagem.FINALIZADA)
 
     with pytest.raises(ValidationError) as exc:
