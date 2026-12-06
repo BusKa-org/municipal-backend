@@ -1,6 +1,6 @@
 // Batch trip generation — POST /v1/viagens/gerar-lote, one call per gestor.
 // Mirrors the Sunday 02:00 APScheduler job (job_gerar_viagens_semanais in
-// app/utils/scheduler_setup.py) that generates the coming week's trips for
+// app/tasks/jobs.py) that generates the coming week's trips for
 // every horario in one pass. Per the plan: "tested as a single heavy write
 // burst separate from concurrent-user traffic" — main.js runs this with a
 // `shared-iterations` executor (one pass per gestor, not a sustained loop),

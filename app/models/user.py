@@ -1,7 +1,7 @@
-import uuid
 from datetime import date
 from typing import Any
 
+from buska_core.models import UserMixin
 from sqlalchemy.dialects.postgresql import UUID
 
 from .base import db
@@ -9,45 +9,23 @@ from .enum import UserRole, UserStatus
 from .notificacao import Notificacao  # noqa: F401
 
 
-class User(db.Model):
+class User(UserMixin, db.Model):
     __tablename__ = "usuario"
     __table_args__ = (db.Index("idx_usuario_prefeitura", "prefeitura_id"),)
+    __role_type__ = db.Enum(UserRole, name="user_role")
+    __role_default__ = UserRole.ALUNO
+    __status_type__ = db.Enum(UserStatus, name="user_status")
+    __status_default__ = UserStatus.PENDING_SIGNUP
 
-    id = db.Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     prefeitura_id = db.Column(
         UUID(as_uuid=True), db.ForeignKey("prefeitura.id", ondelete="CASCADE"), nullable=False
-    )
-    nome = db.Column(db.String(100), nullable=False)
-    email = db.Column(db.String(120), unique=True, nullable=False)
-    senha_hash = db.Column(db.String(255), nullable=False)
-    telefone = db.Column(db.String(20))
-    cpf = db.Column(db.String(14), unique=True, nullable=False)
-    receber_notificacoes = db.Column(db.Boolean, default=True, nullable=False)
-
-    fcm_token = db.Column(db.String(255), nullable=True)
-
-    role = db.Column(db.Enum(UserRole, name="user_role"), nullable=False, default=UserRole.ALUNO)
-    status = db.Column(
-        db.Enum(UserStatus, name="user_status"), nullable=False, default=UserStatus.PENDING_SIGNUP
-    )
-    signup_completed_at = db.Column(db.DateTime(timezone=True))
-
-    # Sessões (tokens) emitidas antes desta data deixam de valer: troca ou redefinição de senha.
-    senha_alterada_em = db.Column(db.DateTime(timezone=True), nullable=True)
-    # Trava contra adivinhar a senha atual na tela de trocar senha.
-    falhas_troca_senha = db.Column(db.Integer, nullable=False, server_default="0")
-    troca_senha_bloqueada_ate = db.Column(db.DateTime(timezone=True), nullable=True)
-
-    created_at = db.Column(db.DateTime(timezone=True), server_default=db.func.now())
-    updated_at = db.Column(
-        db.DateTime(timezone=True), server_default=db.func.now(), onupdate=db.func.now()
     )
 
     notificacoes = db.relationship(
         "Notificacao", backref="usuario", lazy=True, cascade="all, delete-orphan"
     )
 
-    __mapper_args__ = {"polymorphic_identity": UserRole.USER, "polymorphic_on": role}
+    __mapper_args__ = {"polymorphic_identity": UserRole.USER, "polymorphic_on": "role"}
 
     @property
     def is_gestor(self):

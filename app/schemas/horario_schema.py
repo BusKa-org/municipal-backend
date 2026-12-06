@@ -1,6 +1,5 @@
+from buska_core.schemas import BaseSchema
 from marshmallow import fields, validate
-
-from app.schemas.common import BaseSchema
 
 
 class HorarioCreateRequestSchema(BaseSchema):

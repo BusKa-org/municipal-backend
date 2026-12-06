@@ -4,6 +4,8 @@
 import re
 import uuid
 
+from buska_core.exceptions import ValidationError as AppValidationError
+from buska_core.validation import validate_cpf as core_validate_cpf
 from marshmallow import ValidationError as MarshmallowValidationError
 
 
@@ -60,46 +62,13 @@ def validate_optional_cpf(value: str | None, field_name: str = "CPF") -> str | N
 
 
 def validate_cpf(value: str, field_name: str = "CPF") -> str:
-    """
-    Validate Brazilian CPF (Cadastro de Pessoas Físicas).
-
-    Args:
-        value: CPF string to validate (can include dots and dashes)
-
-    Returns:
-        Cleaned CPF string (digits only)
-
-    Raises:
-        ValidationError: If CPF format or checksum is invalid
-    """
+    """buska_core.validation.validate_cpf, com o erro no formato do Marshmallow."""
     if not value:
         raise MarshmallowValidationError(f"{field_name} não pode ser vazio")
-
-    # Remove formatting characters
-    raw_cpf = re.sub(r"[^\d]", "", value)
-
-    if len(raw_cpf) != 11:
-        raise MarshmallowValidationError(f"{field_name} deve conter 11 dígitos")
-
-    if raw_cpf == raw_cpf[0] * 11:
-        raise MarshmallowValidationError(f"{field_name} inválido (todos os dígitos são iguais)")
-
-    # Validate checksum digits
-    def calculate_digit(cpf_partial: str, weight_start: int) -> int:
-        """Calculate CPF checksum digit."""
-        total = sum(int(cpf_partial[i]) * (weight_start - i) for i in range(len(cpf_partial)))
-        remainder = total % 11
-        return 0 if remainder < 2 else 11 - remainder
-
-    first_digit = calculate_digit(raw_cpf[:9], 10)
-    if first_digit != int(raw_cpf[9]):
-        raise MarshmallowValidationError(f"{field_name} inválido (primeiro dígito verificador)")
-
-    second_digit = calculate_digit(raw_cpf[:10], 11)
-    if second_digit != int(raw_cpf[10]):
-        raise MarshmallowValidationError(f"{field_name} inválido (segundo dígito verificador)")
-
-    return raw_cpf
+    try:
+        return core_validate_cpf(value)
+    except AppValidationError as e:
+        raise MarshmallowValidationError(e.message)
 
 
 def validate_optional_phone(value: str | None, field_name: str = "Telefone") -> str | None:

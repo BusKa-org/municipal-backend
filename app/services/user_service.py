@@ -3,22 +3,23 @@
 import logging
 from typing import Any, cast
 
-from werkzeug.security import generate_password_hash
-
-from app.core.authz import get_gestor_or_403, get_user_or_404
-from app.core.exceptions import (
+from buska_core.auth import hash_password
+from buska_core.exceptions import (
     AppError,
     ConflictError,
     ForbiddenError,
     NotFoundError,
     ValidationError,
 )
-from app.core.transaction import transactional
+from buska_core.transaction import transactional
+from buska_core.validation import validate_cpf, validate_email, validate_password
+
+from app.core.authz import get_gestor_or_403, get_user_or_404
+from app.extensions import audit_logger
 from app.models.base import db
 from app.models.enum import UserRole, UserStatus
 from app.models.user import Aluno, Motorista, User
 from app.services import auth_service
-from app.utils import audit_logger, validate_cpf, validate_email, validate_password
 
 logger = logging.getLogger(__name__)
 
@@ -65,7 +66,7 @@ def update_user(user_id: str, data: dict[str, Any]) -> User:
     """Update user data (nome, email, password, telefone)."""
     user = get_user_or_404(user_id)
 
-    with transactional():
+    with transactional(db.session):
         if nome := data.get("nome"):
             user.nome = nome.strip()
 
@@ -78,7 +79,7 @@ def update_user(user_id: str, data: dict[str, Any]) -> User:
 
         if password := data.get("password"):
             password = validate_password(password)
-            user.senha_hash = generate_password_hash(password)
+            user.senha_hash = hash_password(password)
 
         if telefone := data.get("telefone"):
             user.telefone = telefone.strip()
@@ -97,12 +98,12 @@ def create_aluno_account(gestor_id: str, data: dict[str, Any]) -> Aluno:
         raise ConflictError("Email ou CPF já cadastrado")
 
     password = validate_password(data.get("password", ""))
-    with transactional():
+    with transactional(db.session):
         new_aluno = Aluno(
             prefeitura_id=gestor.prefeitura_id,
             nome=data["nome"],
             email=email,
-            senha_hash=generate_password_hash(password),
+            senha_hash=hash_password(password),
             cpf=cpf_clean,
             telefone=(data.get("telefone") or "").strip() or None,
             role=UserRole.ALUNO,
@@ -132,12 +133,12 @@ def create_motorista(gestor_id: str, data: dict[str, Any]) -> Motorista:
 
     password = validate_password(data.get("password", ""))
 
-    with transactional():
+    with transactional(db.session):
         new_motorista = Motorista(
             prefeitura_id=gestor.prefeitura_id,
             nome=data["nome"],
             email=email,
-            senha_hash=generate_password_hash(password),
+            senha_hash=hash_password(password),
             cpf=cpf_clean,
             telefone=(data.get("telefone") or "").strip() or None,
             role=UserRole.MOTORISTA,
@@ -184,7 +185,7 @@ def update_profile(user_id: str, data: dict[str, Any]) -> User:
     """
     user = get_user_or_404(user_id)
 
-    with transactional():
+    with transactional(db.session):
         if nome := data.get("nome"):
             user.nome = nome.strip()
 
@@ -226,7 +227,7 @@ def delete_motorista(gestor_id: str, motorista_id: str) -> None:
         raise ForbiddenError("Proibido remover motoristas de outra prefeitura")
 
     try:
-        with transactional():
+        with transactional(db.session):
             db.session.delete(motorista)
     except ConflictError as e:
         # Só o IntegrityError vira esta mensagem. Antes qualquer exceção saía
@@ -246,5 +247,5 @@ def delete_motorista(gestor_id: str, motorista_id: str) -> None:
 def update_fcm_token(user_id: str, data: dict[str, Any]) -> None:
     """Update the FCM token for a user."""
     user = get_user_or_404(user_id)
-    with transactional():
+    with transactional(db.session):
         user.fcm_token = data.get("fcm_token")

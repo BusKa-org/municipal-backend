@@ -1,10 +1,14 @@
 """Layout HTML dos e-mails transacionais do BusKá (tabelas e CSS inline, sem JS)."""
 
 from html import escape
+from pathlib import Path
 
 COR_AZUL = "#0347D0"
 FONTE = "Inter, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif"
 LOGO_CID = "logo-buska"
+LOGO_PATH = Path(__file__).resolve().parent.parent / "static" / "email" / "logo-buska.png"
+# Para send_email(inline_images=...): o HTML referencia a logo como `cid:logo-buska`.
+LOGO_INLINE = {LOGO_CID: LOGO_PATH}
 # Cores medidas nos pixels da logo antiga (buska-login-hero.png): "Bus" em degradê de
 # amarelo (#FCC202) a laranja (#EE8502), média #F4A402; "Ká" em azul marinho #033871.
 # Sobre o cabeçalho azul o marinho some, então lá "Ká" fica branco e "Bus" usa o amarelo claro.
@@ -183,7 +187,7 @@ def montar_email_html(
 ) -> str:
     """Devolve o HTML completo do e-mail. Todo texto recebido é escapado aqui dentro.
 
-    O logo é referenciado por `cid:logo-buska`, anexado por `send_email(logo_inline=True)`.
+    O logo é referenciado por `cid:logo-buska`, anexado por `send_email(inline_images=LOGO_INLINE)`.
     """
     texto_paragrafos = ""
     for paragrafo in paragrafos:

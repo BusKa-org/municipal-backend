@@ -155,7 +155,7 @@ Why each one is a separate scenario rather than folded into another:
   synthetic latency we chose ourselves.
 - **`batch_trip_generation.js`** is opt-in and uses a `shared-iterations`
   executor rather than a sustained loop, because it models a burst job
-  (`job_gerar_viagens_semanais` in `app/utils/scheduler_setup.py`) that runs
+  (`job_gerar_viagens_semanais` in `app/tasks/jobs.py`) that runs
   once a week at 02:00 — mixing it into steady-state user traffic would
   describe a situation that never happens.
 

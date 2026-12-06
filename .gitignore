@@ -47,6 +47,9 @@ Thumbs.db
 build/
 dist/
 *.egg-info/
+
+# buska-core wheel, fetched by `make fetch-buska-core` / CI, never committed.
+vendor/
 .eggs/
 
 # =========================

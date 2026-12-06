@@ -8,14 +8,17 @@ import secrets
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
+from buska_core.auth import hash_password
+from buska_core.exceptions import ConflictError, NotFoundError, RateLimitError, ValidationError
+from buska_core.notifications import mail_configured, send_email
+from buska_core.transaction import transactional
+from buska_core.validation import validate_cpf, validate_email, validate_password, validate_uuid
 from flask import current_app
 from marshmallow.exceptions import ValidationError as MarshmallowValidationError
 from sqlalchemy import update
-from werkzeug.security import generate_password_hash
 
 from app.core.authz import get_gestor_or_403
-from app.core.exceptions import ConflictError, NotFoundError, RateLimitError, ValidationError
-from app.core.transaction import transactional
+from app.extensions import audit_logger
 from app.models.base import db
 from app.models.convite import (
     ACEITO,
@@ -32,9 +35,7 @@ from app.models.rota import Rota, RotaAluno
 from app.models.user import Aluno, User
 from app.schemas.validators import validate_phone
 from app.services import aluno_service
-from app.utils import audit_logger, validate_cpf, validate_email, validate_password, validate_uuid
-from app.utils.email_sender import mail_configurado, send_email
-from app.utils.email_template import montar_email_html
+from app.utils.email_template import LOGO_INLINE, montar_email_html
 
 logger = logging.getLogger(__name__)
 
@@ -232,7 +233,7 @@ def criar_convites(gestor_id: str, itens: list[dict[str, Any]]) -> list[dict[str
 
     resultados: list[dict[str, Any]] = []
     gravados: dict[str, Convite] = {}
-    with transactional():
+    with transactional(db.session):
         for posicao, item in enumerate(itens, start=1):
             email_informado = ""
             if isinstance(item.get("email"), str):
@@ -319,7 +320,7 @@ def reenviar_convite(gestor_id: str, convite_id: str) -> Convite:
     if convite.status in (ACEITO, CANCELADO):
         raise ConflictError("Este convite já foi aceito ou cancelado")
 
-    with transactional():
+    with transactional(db.session):
         _voltar_para_fila(convite)
 
     audit_logger.log_user_action(
@@ -337,7 +338,7 @@ def cancelar_convite(gestor_id: str, convite_id: str) -> None:
     if convite.status in (ACEITO, CANCELADO):
         raise ConflictError("Este convite já foi aceito ou cancelado")
 
-    with transactional():
+    with transactional(db.session):
         convite.status = CANCELADO
 
     audit_logger.log_user_action(
@@ -423,12 +424,12 @@ def aceitar_convite(token: str, dados: dict[str, Any]) -> Aluno:
         raise ConflictError("Este CPF já está cadastrado.", field="cpf")
 
     agora = _agora()
-    with transactional():
+    with transactional(db.session):
         aluno = Aluno(
             prefeitura_id=convite.prefeitura_id,
             nome=convite.nome,
             email=convite.email,
-            senha_hash=generate_password_hash(senha),
+            senha_hash=hash_password(senha),
             cpf=cpf,
             telefone=telefone,
             role=UserRole.ALUNO,
@@ -555,7 +556,7 @@ def processar_envios() -> int:
         return 0
 
     em_desenvolvimento = os.getenv("FLASK_ENV", "development") == "development"
-    if not mail_configurado() and not em_desenvolvimento:
+    if not mail_configured() and not em_desenvolvimento:
         logger.warning("E-mail não configurado: convites continuam na fila.")
         return 0
 
@@ -573,7 +574,7 @@ def processar_envios() -> int:
         token, pin = gerar_token_e_pin(convite)
         link = f"{frontend_url.rstrip('/')}/convite/{token}"
 
-        if mail_configurado():
+        if mail_configured():
             assunto, texto, pagina = _montar_email(convite, link, pin, frontend_url)
             try:
                 send_email(
@@ -581,7 +582,7 @@ def processar_envios() -> int:
                     subject=assunto,
                     body_plain=texto,
                     body_html=pagina,
-                    logo_inline=True,
+                    inline_images=LOGO_INLINE,
                 )
             except Exception:
                 convite.envio_tentativas += 1

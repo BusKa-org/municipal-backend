@@ -10,8 +10,9 @@ import re
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from app.core.exceptions import ValidationError
-from app.core.transaction import transactional
+from buska_core.exceptions import ValidationError
+from buska_core.transaction import transactional
+
 from app.models.base import db
 from app.models.telemetria import EventoTelemetria
 from app.models.user import User
@@ -110,6 +111,6 @@ def registrar_lote(user_id: str, contexto: dict[str, Any], eventos: list[Any]) -
         )
 
     if aceitos:
-        with transactional():
+        with transactional(db.session):
             db.session.add_all(aceitos)
     return {"aceitos": len(aceitos), "descartados": descartados}

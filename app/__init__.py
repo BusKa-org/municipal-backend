@@ -1,21 +1,32 @@
-import json
 import logging
-import os
-from datetime import timedelta
 from typing import Any
 
-import firebase_admin
-from apscheduler.jobstores.sqlalchemy import SQLAlchemyJobStore
+from buska_core.bootstrap import (
+    DEFAULT_CORS_ALLOW_HEADERS,
+    configure_base,
+    init_cors,
+    register_health_routes,
+    register_openapi_routes,
+)
+from buska_core.config import Settings
+from buska_core.error_handlers import (
+    issued_before_password_change,
+    register_error_handlers,
+    register_jwt_handlers,
+)
+from buska_core.exceptions import AppError
+from buska_core.firebase import init_firebase
+from buska_core.logging import setup_logging, setup_request_id_middleware
+from buska_core.scheduler import init_scheduler
+from buska_core.security import check_production_security, setup_security_headers
 from dotenv import load_dotenv
-from firebase_admin import credentials
-from flask import Flask, Response, jsonify
-from flask_cors import CORS
+from flask import Flask
 from flask_jwt_extended import JWTManager
 from flask_restx import Api
 
-from app.core.error_handlers import register_error_handlers, register_jwt_handlers
+from app.core.sessao_cookie import CABECALHO_COOKIE
 from app.extensions import scheduler
-from app.utils.scheduler_setup import init_scheduler
+from app.tasks.jobs import registrar_jobs
 
 from .api.controllers.aluno_controller import api as alunos_ns
 from .api.controllers.auth_controller import api as auth_ns
@@ -33,15 +44,9 @@ from .api.controllers.routing_controller import api as routing_ns
 from .api.controllers.telemetria_controller import api as telemetria_ns
 from .api.controllers.user_controller import api as user_ns
 from .api.controllers.viagens_controller import api as viagem_ns
-from .core.config import Settings
 from .models import Ocorrencia  # noqa: F401 — registers table with SQLAlchemy
 from .models.base import db
-from .utils import (
-    check_production_security,
-    setup_logging,
-    setup_request_id_middleware,
-    setup_security_headers,
-)
+from .models.user import User
 
 jwt = JWTManager()
 logger = logging.getLogger(__name__)
@@ -49,23 +54,28 @@ logger = logging.getLogger(__name__)
 
 def create_app() -> Flask:
     load_dotenv()
-    settings = Settings()
+    settings = Settings.load()
     app = Flask(__name__)
     app.url_map.strict_slashes = False
 
     # A ordem das chamadas abaixo é a mesma da versão anterior desta função e
     # não deve ser alterada: o registro dos namespaces define o app.url_map.
     init_firebase(settings)
-    configure_app(app, settings)
+    # O app manda o token no cabeçalho Authorization; o site recebe o mesmo token em
+    # cookie httpOnly, com CSRF duplo e SameSite Strict.
+    configure_base(app, settings, jwt_cookies=True)
     register_extensions(app, settings)
-    register_scheduler(app)
+    init_scheduler(app, scheduler, settings=settings, register_jobs=registrar_jobs)
     configure_security(app, settings)
 
     api = register_blueprints(app)
 
-    register_handlers(app)
+    register_jwt_handlers(jwt, is_revoked=issued_before_password_change(_senha_alterada_em))
+    register_error_handlers(app, payload_hook=manter_aviso_de_servico_externo)
     register_openapi_routes(app, api)
-    register_health_routes(app, settings)
+    register_health_routes(
+        app, service_name="buska-backend", ready_check=db.session, environment=settings.ENV
+    )
 
     return app
 
@@ -120,131 +130,42 @@ NAMESPACES = (
 )
 
 
-def init_firebase(settings: Settings) -> None:
-    """Inicializa o Firebase Admin SDK, se ainda não estiver inicializado."""
-    if firebase_admin._apps:
-        return
-
-    if settings.FIREBASE_CREDENTIALS:
-        cert_dict = json.loads(settings.FIREBASE_CREDENTIALS)
-        cred = credentials.Certificate(cert_dict)
-        logger.info("Firebase initialized via GitHub Secrets (Environment Variable).")
-        firebase_admin.initialize_app(cred)
-    else:
-        if settings.DEBUG and not os.path.exists("firebase-credentials.json"):
-            logger.warning("Firebase credentials not found in environment variables.")
-        else:
-            cred = credentials.Certificate("firebase-credentials.json")
-            logger.info("Firebase initialized via local file.")
-            firebase_admin.initialize_app(cred)
-
-
-def configure_app(app: Flask, settings: Settings) -> None:
-    """Aplica no app.config os valores derivados do Settings."""
-    app.config["SQLALCHEMY_DATABASE_URI"] = settings.SQLALCHEMY_DATABASE_URI
-    app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
-    app.config["JWT_SECRET_KEY"] = settings.JWT_SECRET_KEY
-    app.config["JWT_ACCESS_TOKEN_EXPIRES"] = timedelta(hours=settings.JWT_EXPIRES_HOURS)
-    app.config["DEBUG"] = settings.DEBUG
-
-    # O app manda o token no cabeçalho Authorization. O site recebe o mesmo token em
-    # cookie httpOnly (o JavaScript não lê), com CSRF duplo e SameSite Strict.
-    app.config["JWT_TOKEN_LOCATION"] = ["headers", "cookies"]
-    app.config["JWT_COOKIE_SECURE"] = not settings.DEBUG
-    app.config["JWT_COOKIE_SAMESITE"] = "Strict"
-    app.config["JWT_COOKIE_CSRF_PROTECT"] = True
-
-    # O flask_restx captura as exceções levantadas dentro dos Resources e
-    # responde 500 genérico por conta própria; ele só delega para os
-    # @app.errorhandler registrados abaixo quando PROPAGATE_EXCEPTIONS é
-    # verdadeiro. Sem isso o valor cai para DEBUG or TESTING, ou seja, todo
-    # erro de negócio (400, 401, 403, 404) virava 500 em produção.
-    # As exceções inesperadas continuam cobertas pelo handler de Exception,
-    # que devolve o 500 no formato padrão sem vazar traceback.
-    app.config["PROPAGATE_EXCEPTIONS"] = True
-
-    app.config["MAIL_SERVER"] = settings.MAIL_SERVER
-    app.config["MAIL_PORT"] = settings.MAIL_PORT
-    app.config["MAIL_USERNAME"] = settings.MAIL_USERNAME
-    app.config["MAIL_PASSWORD"] = settings.MAIL_PASSWORD
-    app.config["MAIL_USE_TLS"] = settings.MAIL_USE_TLS
-    app.config["FRONTEND_URL"] = settings.FRONTEND_URL
-
-    # Jobstore do APScheduler compartilhado via Postgres: o processo com
-    # RUN_SCHEDULER ligado processa os jobs, os workers da API só gravam
-    # (auto-checkin por proximidade). Sem isso cada processo tinha seu
-    # próprio jobstore em memória, e um job criado num worker nunca era
-    # visto pelo processo que efetivamente roda o scheduler.
-    app.config["SCHEDULER_JOBSTORES"] = {
-        "default": SQLAlchemyJobStore(url=settings.SQLALCHEMY_DATABASE_URI)
-    }
-
-
 def register_extensions(app: Flask, settings: Settings) -> None:
     """Logging, CORS e as extensões Flask (SQLAlchemy, JWT)."""
-    # ==========================================
-    # Logging Configuration
-    # ==========================================
     setup_logging(app)
     setup_request_id_middleware(app)
-
     logger.info(
-        "Application starting",
-        extra={
-            "environment": settings.ENV,
-            "debug": settings.DEBUG,
-        },
+        "Application starting", extra={"environment": settings.ENV, "debug": settings.DEBUG}
     )
-
-    # ==========================================
-    # CORS Configuration
-    # ==========================================
-    CORS(
-        app,
-        origins=settings.CORS_ORIGINS,
-        supports_credentials=True,
-        allow_headers=["Content-Type", "Authorization", "X-CSRF-TOKEN", "X-Sessao-Cookie"],
-        methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-        max_age=86400,  # Cache preflight for 24 hours
-    )
-
+    # Sessão por cookie exige origens explícitas em CORS_ORIGINS: com "*" o navegador recusa credenciais.
+    init_cors(app, settings, allow_headers=[*DEFAULT_CORS_ALLOW_HEADERS, CABECALHO_COOKIE])
+    if settings.CORS_ORIGINS == "*":
+        logger.warning(
+            "CORS_ORIGINS vazio: o login do site por cookie não funciona. "
+            "Liste a origem do site em CORS_ORIGINS (ex.: http://localhost:8081)."
+        )
     db.init_app(app)
     jwt.init_app(app)
 
 
-def register_scheduler(app: Flask) -> None:
-    """
-    Registra o APScheduler.
-
-    Os jobs só são agendados no processo com RUN_SCHEDULER ligado;
-    quem decide isso é o init_scheduler.
-    """
-    # ==========================================
-    # Scheduler Configuration
-    # ==========================================
-    scheduler.init_app(app)
-
-    init_scheduler(app, scheduler)
-
-
 def configure_security(app: Flask, settings: Settings) -> None:
-    """Headers de segurança, limite de tamanho de request e checagem de produção."""
-    # ==========================================
-    # Security Headers
-    # ==========================================
-    setup_security_headers(app)
-
-    # Set maximum request size (16MB)
-    app.config["MAX_CONTENT_LENGTH"] = 16 * 1024 * 1024
-
-    # Check production security
+    """Headers de segurança e checagem de produção. O CSP é o mesmo de antes do buska-core."""
+    setup_security_headers(
+        app,
+        csp_extra_sources={
+            "script-src": ["https://unpkg.com"],
+            "style-src": ["https://unpkg.com"],
+            "img-src": ["https://tile.openstreetmap.org", "https:"],
+            "connect-src": ["https:"],
+        },
+        allow_unsafe_inline_scripts=True,
+        allow_unsafe_inline_styles=True,
+        allow_unsafe_eval=True,
+    )
     if not settings.DEBUG:
         security_warnings = check_production_security(app)
         if security_warnings:
-            logger.warning(
-                "Security configuration warnings",
-                extra={"warnings": security_warnings},
-            )
+            logger.warning("Security configuration warnings", extra={"warnings": security_warnings})
 
 
 def register_blueprints(app: Flask) -> Api:
@@ -267,71 +188,14 @@ def register_blueprints(app: Flask) -> Api:
     return api
 
 
-def register_handlers(app: Flask) -> None:
-    """Handlers de erro da aplicação e do flask-jwt-extended."""
-    # ==========================================
-    # Error Handlers
-    # ==========================================
-
-    register_jwt_handlers(jwt)
-    register_error_handlers(app)
+def manter_aviso_de_servico_externo(payload: dict[str, Any], err: Exception, status: int) -> Any:
+    """CEP e roteamento fora do ar (502/503) mantêm a mensagem: é texto fixo nosso, sem detalhe interno,
+    e diz ao usuário que pode tentar de novo ou digitar o endereço à mão."""
+    if isinstance(err, AppError) and status in (502, 503):
+        payload["error"]["message"] = err.message
+    return payload
 
 
-def register_openapi_routes(app: Flask, api: Api) -> None:
-    """Endpoint e comando de CLI que exportam a especificação OpenAPI."""
-
-    # ==========================================
-    # OpenAPI Export Endpoint
-    # ==========================================
-
-    @app.route("/openapi.json")
-    def openapi_spec() -> Any:
-        """Export OpenAPI specification as JSON."""
-        return jsonify(api.__schema__)
-
-    # ==========================================
-    # CLI Commands
-    # ==========================================
-
-    @app.cli.command("export-openapi")
-    def export_openapi() -> None:
-        """Export OpenAPI specification to docs/openapi.json."""
-        with app.test_request_context():
-            spec = api.__schema__
-            output_path = "docs/openapi.json"
-            with open(output_path, "w", encoding="utf-8") as f:
-                json.dump(spec, f, indent=2, ensure_ascii=False)
-            print(f"[*] OpenAPI spec exported to {output_path}")
-
-
-def register_health_routes(app: Flask, settings: Settings) -> None:
-    """Probes de liveness e readiness."""
-
-    # ==========================================
-    # Health / Readiness Endpoints
-    # ==========================================
-
-    @app.get("/health")
-    def health() -> tuple[Response, int]:
-        """Liveness probe — server is running."""
-        return (
-            jsonify(
-                status="ok",
-                service="buska-backend",
-                environment=settings.ENV,
-            ),
-            200,
-        )
-
-    @app.get("/ready")
-    def ready() -> tuple[Response, int]:
-        """Readiness probe — server can handle requests (DB reachable)."""
-        try:
-            # Minimal DB check (safe + fast)
-            from sqlalchemy import text
-
-            db.session.execute(text("SELECT 1"))
-            return jsonify(status="ok", ready=True), 200
-        except Exception:
-            logger.error("Readiness check failed", exc_info=True)
-            return jsonify(status="error", ready=False), 503
+def _senha_alterada_em(user_id: Any) -> Any:
+    """Token emitido antes da última troca de senha não vale mais."""
+    return db.session.query(User.senha_alterada_em).filter(User.id == user_id).scalar()

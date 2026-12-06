@@ -1,6 +1,5 @@
+from buska_core.schemas import BaseSchema
 from marshmallow import fields, validate
-
-from app.schemas.common import BaseSchema
 
 from .horario_schema import HorarioResponseSchema
 from .ponto_schema import PontoFlatResponseSchema

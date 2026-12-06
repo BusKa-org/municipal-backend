@@ -1,7 +1,5 @@
+from buska_core.schemas import BaseSchema, EnderecoResponseSchema
 from marshmallow import fields, validate
-
-from app.schemas.common import BaseSchema
-from app.schemas.endereco_schema import EnderecoResponseSchema
 
 
 class InstituicaoCreateRequestSchema(BaseSchema):
