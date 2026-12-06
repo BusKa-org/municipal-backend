@@ -14,6 +14,7 @@ from buska_core.error_handlers import (
     register_error_handlers,
     register_jwt_handlers,
 )
+from buska_core.exceptions import AppError
 from buska_core.firebase import init_firebase
 from buska_core.logging import setup_logging, setup_request_id_middleware
 from buska_core.scheduler import init_scheduler
@@ -70,7 +71,7 @@ def create_app() -> Flask:
     api = register_blueprints(app)
 
     register_jwt_handlers(jwt, is_revoked=issued_before_password_change(_senha_alterada_em))
-    register_error_handlers(app)
+    register_error_handlers(app, payload_hook=manter_aviso_de_servico_externo)
     register_openapi_routes(app, api)
     register_health_routes(
         app, service_name="buska-backend", ready_check=db.session, environment=settings.ENV
@@ -180,6 +181,14 @@ def register_blueprints(app: Flask) -> Api:
         api.add_namespace(namespace, path=path)
 
     return api
+
+
+def manter_aviso_de_servico_externo(payload: dict[str, Any], err: Exception, status: int) -> Any:
+    """CEP e roteamento fora do ar (502/503) mantêm a mensagem: é texto fixo nosso, sem detalhe interno,
+    e diz ao usuário que pode tentar de novo ou digitar o endereço à mão."""
+    if isinstance(err, AppError) and status in (502, 503):
+        payload["error"]["message"] = err.message
+    return payload
 
 
 def _senha_alterada_em(user_id: Any) -> Any:
