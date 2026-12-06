@@ -139,6 +139,11 @@ def register_extensions(app: Flask, settings: Settings) -> None:
     )
     # Sessão por cookie exige origens explícitas em CORS_ORIGINS: com "*" o navegador recusa credenciais.
     init_cors(app, settings, allow_headers=[*DEFAULT_CORS_ALLOW_HEADERS, CABECALHO_COOKIE])
+    if settings.CORS_ORIGINS == "*":
+        logger.warning(
+            "CORS_ORIGINS vazio: o login do site por cookie não funciona. "
+            "Liste a origem do site em CORS_ORIGINS (ex.: http://localhost:8081)."
+        )
     db.init_app(app)
     jwt.init_app(app)
 
