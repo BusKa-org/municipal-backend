@@ -31,12 +31,22 @@ buska-core is not on a package index. The version is pinned in
   converting them (a plaintext token cannot be hashed back from the link the
   user already has, and keeping both columns would keep the leak). Users ask for
   a new link.
+- **Forgot-password fails during the deploy window.** The deploy runs
+  `alembic upgrade` before swapping containers, so old containers still use
+  the dropped `token` column for a minute or two. Accepted instead of a
+  two-release column swap: the flow is rare and the user just retries.
 - **A new reset request replaces earlier links**, and a reset now applies the
   same password rules as a password change (common/breached passwords refused).
 - **Website login in development needs explicit `CORS_ORIGINS`.** buska-core
   refuses credentialed CORS with a `*` origin, so the httpOnly session cookie
-  only works when the site origin is listed. `.env.example` now sets it.
-- **5xx error bodies are generic.** The detail is logged, not returned.
+  only works when the site origin is listed. `.env.example` now sets it, and
+  the app logs a warning at startup while `CORS_ORIGINS` is empty.
+- **5xx error bodies are generic.** The detail is logged, not returned. Our own
+  502/503 errors for CEP and routing outages keep their fixed message (a
+  `payload_hook`), so the user still learns the service is down.
+- **Address input is validated by size** (buska-core's `EnderecoInputSchema`):
+  empty `logradouro`/`numero`/`bairro`/`cidade`/`cep` now give 400. The sign-up
+  screen already requires all five, so no current client sends them empty.
 - **Audit logs no longer carry e-mail or client IP** (buska-core's LGPD default).
 - **Passwords keep being trimmed** at the schema (`metadata={"strip": True}`),
   unlike buska-core's default: existing hashes were made from trimmed input.
