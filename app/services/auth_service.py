@@ -175,7 +175,7 @@ def request_password_reset(email_raw: str) -> None:
     with transactional():
         db.session.add(reset_record)
 
-    frontend_url = current_app.config.get("FRONTEND_URL", "http://localhost:8081")
+    frontend_url = current_app.config.get("FRONTEND_URL") or "http://localhost:8081"
     link = f"{frontend_url.rstrip('/')}/redefinir-senha/{token}"
     subject = "Recuperação de senha - BusKá"
     body_plain = (
