@@ -252,9 +252,20 @@ def test_reset_request_monta_o_link_do_frontend_com_o_token(
     request_password_reset(aluno.user.email)
 
     registro = PasswordResetToken.query.one()
-    esperado = f"https://app.buska/redefinir-senha?token={registro.token}"
+    esperado = f"https://app.buska/redefinir-senha/{registro.token}"
     assert esperado in emails_enviados[0]["body_plain"]
     assert esperado in emails_enviados[0]["body_html"]
+
+
+def test_reset_request_remove_a_barra_final_da_frontend_url(
+    app, _db, aluno, emails_enviados, monkeypatch
+):
+    monkeypatch.setitem(app.config, "FRONTEND_URL", "https://app.buska///")
+
+    request_password_reset(aluno.user.email)
+
+    assert "https://app.buska/redefinir-senha/" in emails_enviados[0]["body_plain"]
+    assert "buska///redefinir" not in emails_enviados[0]["body_plain"]
 
 
 def test_reset_request_escapa_o_nome_no_html(_db, aluno, emails_enviados):
@@ -364,3 +375,19 @@ def test_reset_com_usuario_ja_removido_400_e_apaga_o_registro(_db, aluno):
 
     assert str(exc.value) == "Link inválido ou expirado"
     assert PasswordResetToken.query.count() == 0
+
+
+# ─── link de recuperação usa a URL pública ──────────────────────────────────
+
+
+def test_forgot_password_monta_link_com_frontend_url_e_nao_com_url_root(
+    _db, app, client, aluno, emails_enviados
+):
+    app.config["FRONTEND_URL"] = "https://buska.exemplo.test"
+    resposta = client.post("/v1/auth/forgot-password", json={"email": aluno.user.email})
+
+    assert resposta.status_code == 200
+    registro = PasswordResetToken.query.one()
+    esperado = f"https://buska.exemplo.test/redefinir-senha/{registro.token}"
+    assert esperado in emails_enviados[0]["body_plain"]
+    assert f'href="{esperado}"' in emails_enviados[0]["body_html"]

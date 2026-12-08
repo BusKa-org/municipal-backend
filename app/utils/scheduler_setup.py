@@ -1,11 +1,15 @@
 import atexit
 import os
+from datetime import datetime
 
 from apscheduler.triggers.cron import CronTrigger
 from flask import Flask
 from flask_apscheduler import APScheduler
 
 from app.tasks.agendamento_tasks import job_gerar_viagens_semanais
+from app.tasks.andamento_tasks import vigiar_viagens_em_andamento
+from app.tasks.convite_tasks import job_convites
+from app.tasks.expiracao_tasks import cancelar_viagens_nao_realizadas
 from app.tasks.notificacao_tasks import verificar_viagens_10min, verificar_viagens_24h
 
 
@@ -39,7 +43,8 @@ def init_scheduler(app: Flask, scheduler: APScheduler):
             id="job_24h",
             func=verificar_viagens_24h,
             trigger="interval",
-            minutes=60,
+            # Lembrete de 10 horas: de 10 em 10 minutos ele sai perto da hora certa.
+            minutes=10,
             replace_existing=True,
         )
 
@@ -48,6 +53,37 @@ def init_scheduler(app: Flask, scheduler: APScheduler):
             func=verificar_viagens_10min,
             trigger="interval",
             minutes=10,
+            replace_existing=True,
+        )
+
+        # Sem `args=[app]` pelo mesmo motivo: o job usa `scheduler.app`.
+        scheduler.add_job(
+            id="job_convites",
+            func=job_convites,
+            trigger="interval",
+            minutes=1,
+            max_instances=1,
+            replace_existing=True,
+        )
+
+        # Viagem agendada que ficou 24 horas sem sair vira cancelada (não realizada).
+        scheduler.add_job(
+            id="job_expirar_viagens",
+            func=cancelar_viagens_nao_realizadas,
+            trigger="interval",
+            hours=12,
+            # Roda também na subida: todo deploy reinicia o agendador e zeraria a contagem das 12 horas.
+            next_run_time=datetime.now(),
+            replace_existing=True,
+        )
+
+        # Avisa o motorista parado há 15 minutos e encerra a viagem que passou de 5 horas.
+        scheduler.add_job(
+            id="job_viagens_em_andamento",
+            func=vigiar_viagens_em_andamento,
+            trigger="interval",
+            minutes=5,
+            max_instances=1,
             replace_existing=True,
         )
 

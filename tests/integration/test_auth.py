@@ -36,21 +36,57 @@ def test_login_success_returns_token(client, gestor):
     assert data["user"]["role"] == gestor.user.role.value, f"User role mismatch: {data.get('user')}"
 
 
-@pytest.mark.integration
-def test_reset_password_get_nao_serve_mais_html(client):
-    r = client.get("/v1/auth/reset-password?token=abc")
-    assert r.status_code == 405, r.get_data(as_text=True)
+def _token_reset(_db, user_id):
+    from datetime import UTC, datetime, timedelta
+
+    from app.models.password_reset import PasswordResetToken
+
+    registro = PasswordResetToken(
+        user_id=user_id, token="tok-pagina", expires_at=datetime.now(UTC) + timedelta(hours=1)
+    )
+    _db.session.add(registro)
+    _db.session.commit()
+    return registro.token
 
 
 @pytest.mark.integration
-def test_reset_password_senhas_diferentes_erra_no_confirm_password(client):
+def test_reset_nao_serve_mais_pagina_html(client):
+    # A tela de redefinir senha é do app (/redefinir-senha/<token>); a API só recebe o POST.
+    assert client.get("/v1/auth/reset-password?token=abc").status_code == 405
+
+
+@pytest.mark.integration
+def test_reset_post_senha_curta_400_json(client, aluno, _db):
+    token = _token_reset(_db, aluno.user.id)
     r = client.post(
         "/v1/auth/reset-password",
-        json={"token": "abc", "new_password": "NovaSenha123!", "confirm_password": "Outra123!"},
+        json={"token": token, "new_password": "123", "confirm_password": "123"},
+    )
+    assert r.status_code == 400
+    assert "error" in r.get_json()
+
+
+@pytest.mark.integration
+def test_reset_post_senhas_diferentes_erra_no_confirm_password(client, aluno, _db):
+    token = _token_reset(_db, aluno.user.id)
+    r = client.post(
+        "/v1/auth/reset-password",
+        json={"token": token, "new_password": "NovaSenha123!", "confirm_password": "Outra123!"},
     )
     assert r.status_code == 400, r.get_data(as_text=True)
     details = r.get_json()["error"]["details"]
     assert details == {"confirm_password": ["As senhas não coincidem"]}
+
+
+@pytest.mark.integration
+def test_reset_post_json_preserva_resposta_json(client, aluno, _db):
+    token = _token_reset(_db, aluno.user.id)
+    r = client.post(
+        "/v1/auth/reset-password",
+        json={"token": token, "new_password": "NovaSenha123!", "confirm_password": "NovaSenha123!"},
+    )
+    assert r.status_code == 200
+    assert "message" in r.get_json()
 
 
 @pytest.mark.integration

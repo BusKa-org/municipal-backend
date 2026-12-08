@@ -41,9 +41,9 @@ def register_models(api):
     reset_password_request = api.model(
         "ResetPasswordRequest",
         {
-            "token": fields.String(required=True, description="Token do link enviado por e-mail"),
-            "new_password": fields.String(required=True, description="Nova senha"),
-            "confirm_password": fields.String(required=True, description="Confirmação da senha"),
+            "token": fields.String(required=True, description="Token do link recebido por e-mail"),
+            "new_password": fields.String(required=True, description="Nova senha (mínimo 8)"),
+            "confirm_password": fields.String(required=True, description="Repetição da nova senha"),
         },
     )
 
