@@ -162,7 +162,7 @@ def change_password(user_id: str, data: dict[str, Any]) -> dict[str, Any]:
         user_id,
         senha_atual=current_password,
         nova_senha=new_password,
-        confirmacao=data.get("confirm_password", new_password),
+        confirmacao=data.get("confirm_password") or new_password,
     )
 
 

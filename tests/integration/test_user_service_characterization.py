@@ -364,6 +364,17 @@ def test_change_password_troca_a_senha(_db, aluno):
     assert check_password_hash(_db.session.get(User, aluno.user.id).senha_hash, "NovaSenha123!")
 
 
+def test_change_password_sem_confirmacao_como_vem_do_schema(_db, aluno):
+    """O schema manda confirm_password=None quando o campo não vem; ele é opcional."""
+    change_password(
+        str(aluno.user.id),
+        {"current_password": SENHA, "new_password": "NovaSenha123!", "confirm_password": None},
+    )
+
+    _db.session.expire_all()
+    assert check_password_hash(_db.session.get(User, aluno.user.id).senha_hash, "NovaSenha123!")
+
+
 def test_change_password_senha_atual_errada_400(_db, aluno):
     with pytest.raises(ValidationError) as exc:
         change_password(
