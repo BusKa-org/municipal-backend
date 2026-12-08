@@ -273,9 +273,27 @@ def test_reset_request_remove_a_barra_final_da_base_url(_db, aluno, emails_envia
 def test_reset_request_novo_pedido_invalida_o_link_anterior(_db, aluno, emails_enviados):
     """Corrigido com o buska-core: um link antigo que vazou não troca mais a senha."""
     request_password_reset(aluno.user.email, "https://app.buska")
+    antigo = PasswordResetToken.query.one()
+    antigo.expires_at -= timedelta(minutes=2)  # pedido de dois minutos atrás
+    _db.session.commit()
+    antigo_id = antigo.id
+
     request_password_reset(aluno.user.email, "https://app.buska")
 
     assert PasswordResetToken.query.count() == 1
+    assert len(emails_enviados) == 2
+    assert PasswordResetToken.query.one().id != antigo_id
+
+
+def test_reset_request_repetido_em_menos_de_um_minuto_e_ignorado(_db, aluno, emails_enviados):
+    """Sem isso, quem sabe o e-mail derruba o link da vítima a cada pedido."""
+    request_password_reset(aluno.user.email, "https://app.buska")
+    primeiro = PasswordResetToken.query.one().id
+
+    request_password_reset(aluno.user.email, "https://app.buska")
+
+    assert PasswordResetToken.query.one().id == primeiro
+    assert len(emails_enviados) == 1
 
 
 # ─── reset_password ─────────────────────────────────────────────────────────

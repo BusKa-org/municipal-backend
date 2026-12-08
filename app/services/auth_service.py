@@ -2,7 +2,7 @@
 do município (conta desativada, consentimento do responsável) e os e-mails do BusKá."""
 
 import logging
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -96,13 +96,34 @@ def login_user(data: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+# Cada pedido apaga o link anterior: sem intervalo, quem sabe o e-mail derruba o link da vítima sem parar.
+INTERVALO_ENTRE_LINKS = timedelta(minutes=1)
+
+
+def _user_sem_link_recente(email: str) -> User | None:
+    """Ignora o pedido (em silêncio) se já saiu um link para essa conta há menos de um minuto."""
+    user = _user_por_email(email)
+    if user is None:
+        return None
+    emitido_depois = datetime.now(UTC) + AUTH_SETTINGS.reset_token_ttl - INTERVALO_ENTRE_LINKS
+    recente = (
+        db.session.query(PasswordResetToken.id)
+        .filter(
+            PasswordResetToken.user_id == user.id,
+            PasswordResetToken.expires_at > emitido_depois,
+        )
+        .first()
+    )
+    return None if recente else user
+
+
 def request_password_reset(email_raw: str, base_url: str) -> None:
     """Manda o link de recuperação se o e-mail existe. Para e-mail desconhecido não diz nada."""
     _pedir_link(
         db.session,
         email=email_raw.strip(),
         base_url=base_url,
-        user_loader=_user_por_email,
+        user_loader=_user_sem_link_recente,
         token_model=PasswordResetToken,
         send_email=_enviar_link_de_recuperacao,
         settings=AUTH_SETTINGS,
