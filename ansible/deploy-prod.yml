@@ -54,6 +54,7 @@
     - name: Build Docker image
       shell: |
         cd {{ app_dir }}
+        make fetch-buska-core
         docker build -t buska-backend:latest .
       register: docker_build
 

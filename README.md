@@ -222,8 +222,8 @@ Containers iniciados:
 
 ### Erro: Import errors para utilitários novos
 ```bash
-# Reinstalar dependências
-pip install -e "."
+# Reinstalar dependências (o buska-core vem do wheel em vendor/)
+make install-dev
 ```
 
 ### Logs não estão em formato legível
