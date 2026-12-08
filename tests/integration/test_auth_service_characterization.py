@@ -381,9 +381,9 @@ def test_reset_com_usuario_ja_removido_400_e_apaga_o_registro(_db, aluno):
 
 
 def test_forgot_password_monta_link_com_frontend_url_e_nao_com_url_root(
-    _db, app, client, aluno, emails_enviados
+    _db, app, client, aluno, emails_enviados, monkeypatch
 ):
-    app.config["FRONTEND_URL"] = "https://buska.exemplo.test"
+    monkeypatch.setitem(app.config, "FRONTEND_URL", "https://buska.exemplo.test")
     resposta = client.post("/v1/auth/forgot-password", json={"email": aluno.user.email})
 
     assert resposta.status_code == 200
