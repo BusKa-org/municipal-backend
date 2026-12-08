@@ -42,7 +42,10 @@ def register_models(api):
         "ResetPasswordRequest",
         {
             "token": fields.String(required=True, description="Token do link recebido por e-mail"),
-            "new_password": fields.String(required=True, description="Nova senha (mínimo 8)"),
+            "new_password": fields.String(
+                required=True,
+                description="Nova senha (8 a 128; senhas comuns ou vazadas são recusadas)",
+            ),
             "confirm_password": fields.String(required=True, description="Repetição da nova senha"),
         },
     )

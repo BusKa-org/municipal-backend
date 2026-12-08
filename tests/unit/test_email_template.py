@@ -2,8 +2,9 @@
 
 import smtplib
 
-from app.utils.email_sender import send_email
-from app.utils.email_template import montar_email_html, passo_numerado
+from buska_core.notifications import send_email
+
+from app.utils.email_template import LOGO_INLINE, montar_email_html, passo_numerado
 
 
 def _html(**extra):
@@ -81,7 +82,7 @@ def _enviar(app, monkeypatch, **extra):
 
 
 def test_send_email_com_logo_inline_monta_related(app, monkeypatch):
-    bruto = _enviar(app, monkeypatch, logo_inline=True)
+    bruto = _enviar(app, monkeypatch, inline_images=LOGO_INLINE)
     assert "multipart/related" in bruto
     assert "Content-ID: <logo-buska>" in bruto
     assert "image/png" in bruto

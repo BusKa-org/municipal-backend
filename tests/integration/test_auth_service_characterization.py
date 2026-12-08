@@ -8,11 +8,12 @@ the SAME PR that changes the behaviour of
 `auth_service.py`, the change was not a refactor.
 """
 
+import re
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from buska_core.exceptions import ForbiddenError, UnauthorizedError, ValidationError
 
-from app.core.exceptions import ForbiddenError, UnauthorizedError, ValidationError
 from app.models.enum import UserStatus
 from app.models.password_reset import PasswordResetToken
 from app.models.user import User
@@ -40,14 +41,23 @@ def emails_enviados(monkeypatch):
 
 
 def _token_de_reset(_db, user_id, horas=1):
+    """Grava o hash, como o buska-core, e devolve o token que iria no link."""
+    token = f"tok-{user_id}-{horas}"
     registro = PasswordResetToken(
         user_id=user_id,
-        token=f"tok-{user_id}-{horas}",
+        token_hash=PasswordResetToken.hash_token(token),
         expires_at=datetime.now(UTC) + timedelta(hours=horas),
     )
     _db.session.add(registro)
     _db.session.commit()
-    return registro
+    return token
+
+
+def _token_do_link(corpo):
+    """O banco só tem o hash: o token sai do link do e-mail e tem que bater com ele."""
+    token = re.search(r"/redefinir-senha/([\w-]+)", corpo).group(1)
+    assert PasswordResetToken.query.one().token_hash == PasswordResetToken.hash_token(token)
+    return token
 
 
 # ─── login_user: credenciais recusadas ──────────────────────────────────────
@@ -247,8 +257,8 @@ def test_reset_request_token_expira_em_uma_hora(_db, aluno, emails_enviados):
 def test_reset_request_monta_o_link_com_o_token(_db, aluno, emails_enviados):
     request_password_reset(aluno.user.email, "https://app.buska/")
 
-    registro = PasswordResetToken.query.one()
-    esperado = f"https://app.buska/redefinir-senha/{registro.token}"
+    token = _token_do_link(emails_enviados[0]["body_plain"])
+    esperado = f"https://app.buska/redefinir-senha/{token}"
     assert esperado in emails_enviados[0]["body_plain"]
     assert esperado in emails_enviados[0]["body_html"]
 
@@ -260,18 +270,30 @@ def test_reset_request_remove_a_barra_final_da_base_url(_db, aluno, emails_envia
     assert "buska///redefinir" not in emails_enviados[0]["body_plain"]
 
 
-def test_reset_request_duas_vezes_gera_dois_tokens_validos(_db, aluno, emails_enviados):
-    """
-    CARACTERIZAÇÃO DE FALHA CONHECIDA (não corrigida aqui).
-
-    Cada pedido cria um registro novo sem invalidar os anteriores. Todos os
-    links continuam válidos até expirarem, então um link antigo que vazou
-    ainda troca a senha.
-    """
+def test_reset_request_novo_pedido_invalida_o_link_anterior(_db, aluno, emails_enviados):
+    """Corrigido com o buska-core: um link antigo que vazou não troca mais a senha."""
     request_password_reset(aluno.user.email, "https://app.buska")
+    antigo = PasswordResetToken.query.one()
+    antigo.expires_at -= timedelta(minutes=2)  # pedido de dois minutos atrás
+    _db.session.commit()
+    antigo_id = antigo.id
+
     request_password_reset(aluno.user.email, "https://app.buska")
 
-    assert PasswordResetToken.query.count() == 2
+    assert PasswordResetToken.query.count() == 1
+    assert len(emails_enviados) == 2
+    assert PasswordResetToken.query.one().id != antigo_id
+
+
+def test_reset_request_repetido_em_menos_de_um_minuto_e_ignorado(_db, aluno, emails_enviados):
+    """Sem isso, quem sabe o e-mail derruba o link da vítima a cada pedido."""
+    request_password_reset(aluno.user.email, "https://app.buska")
+    primeiro = PasswordResetToken.query.one().id
+
+    request_password_reset(aluno.user.email, "https://app.buska")
+
+    assert PasswordResetToken.query.one().id == primeiro
+    assert len(emails_enviados) == 1
 
 
 # ─── reset_password ─────────────────────────────────────────────────────────
@@ -285,20 +307,20 @@ def test_reset_token_inexistente_400(_db):
 
 
 def test_reset_token_expirado_400_e_apaga_o_registro(_db, aluno):
-    registro = _token_de_reset(_db, aluno.user.id, horas=-1)
+    token = _token_de_reset(_db, aluno.user.id, horas=-1)
 
     with pytest.raises(ValidationError) as exc:
-        reset_password(registro.token, "NovaSenha123!")
+        reset_password(token, "NovaSenha123!")
 
     assert str(exc.value) == "Link expirado. Solicite uma nova recuperação de senha."
     assert PasswordResetToken.query.count() == 0
 
 
 def test_reset_troca_a_senha_e_consome_o_token(_db, aluno):
-    registro = _token_de_reset(_db, aluno.user.id)
+    token = _token_de_reset(_db, aluno.user.id)
     hash_antigo = aluno.user.senha_hash
 
-    reset_password(registro.token, "NovaSenha123!")
+    reset_password(token, "NovaSenha123!")
 
     _db.session.expire_all()
     assert _db.session.get(User, aluno.user.id).senha_hash != hash_antigo
@@ -306,10 +328,10 @@ def test_reset_troca_a_senha_e_consome_o_token(_db, aluno):
 
 
 def test_reset_permite_login_com_a_senha_nova(_db, aluno):
-    registro = _token_de_reset(_db, aluno.user.id)
+    token = _token_de_reset(_db, aluno.user.id)
     email = aluno.user.email
 
-    reset_password(registro.token, "NovaSenha123!")
+    reset_password(token, "NovaSenha123!")
 
     assert login_user({"email": email, "password": "NovaSenha123!"})["token"]
     with pytest.raises(UnauthorizedError):
@@ -317,8 +339,7 @@ def test_reset_permite_login_com_a_senha_nova(_db, aluno):
 
 
 def test_reset_token_e_de_uso_unico(_db, aluno):
-    registro = _token_de_reset(_db, aluno.user.id)
-    token = registro.token
+    token = _token_de_reset(_db, aluno.user.id)
 
     reset_password(token, "NovaSenha123!")
 
@@ -329,10 +350,10 @@ def test_reset_token_e_de_uso_unico(_db, aluno):
 
 
 def test_reset_senha_fraca_400_e_mantem_o_token(_db, aluno):
-    registro = _token_de_reset(_db, aluno.user.id)
+    token = _token_de_reset(_db, aluno.user.id)
 
     with pytest.raises(ValidationError):
-        reset_password(registro.token, "123")
+        reset_password(token, "123")
 
     # A validação vem depois da checagem de expiração e antes do delete, então
     # o token sobrevive e o usuário pode tentar de novo com uma senha válida.
@@ -340,18 +361,15 @@ def test_reset_senha_fraca_400_e_mantem_o_token(_db, aluno):
 
 
 def test_reset_com_usuario_ja_removido_400_e_apaga_o_registro(_db, aluno):
-    registro = _token_de_reset(_db, aluno.user.id)
-    token = registro.token
+    token = _token_de_reset(_db, aluno.user.id)
     _db.session.delete(aluno.user)
     _db.session.commit()
 
     # O token cai junto pelo ON DELETE CASCADE do usuário, então o caminho
     # observável é o mesmo do token inexistente.
     #
-    # Isto é a prova de que o ramo `if not user` de `reset_password` é código
-    # morto: para alcançá-lo seria preciso um token cujo usuário sumiu, e a FK
-    # `ON DELETE CASCADE` impede exatamente esse estado. O ramo foi mantido
-    # porque é o estreitamento de tipo que o mypy exige.
+    # Por isso o ramo de usuário inexistente do `reset_password` do buska-core
+    # não é alcançável aqui.
     with pytest.raises(ValidationError) as exc:
         reset_password(token, "NovaSenha123!")
 
@@ -369,7 +387,7 @@ def test_forgot_password_monta_link_com_frontend_url_e_nao_com_url_root(
     resposta = client.post("/v1/auth/forgot-password", json={"email": aluno.user.email})
 
     assert resposta.status_code == 200
-    registro = PasswordResetToken.query.one()
-    esperado = f"https://buska.exemplo.test/redefinir-senha/{registro.token}"
+    token = _token_do_link(emails_enviados[0]["body_plain"])
+    esperado = f"https://buska.exemplo.test/redefinir-senha/{token}"
     assert esperado in emails_enviados[0]["body_plain"]
     assert f'href="{esperado}"' in emails_enviados[0]["body_html"]

@@ -1,7 +1,7 @@
 import pytest
 import requests
+from buska_core.exceptions import AppError, NotFoundError, RateLimitError, ValidationError
 
-from app.core.exceptions import AppError, NotFoundError, RateLimitError, ValidationError
 from app.services import cep_service
 
 

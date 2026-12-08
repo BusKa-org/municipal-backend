@@ -38,6 +38,7 @@
     - name: Build Docker image
       shell: |
         cd {{ project_dir }}
+        make fetch-buska-core
         docker build -t buska-backend:latest .
       register: build_output
       changed_when: "'Successfully tagged' in build_output.stdout or 'Successfully built' in build_output.stdout"

@@ -61,6 +61,7 @@ services:
 
   api:
     image: ${API_IMAGE:-buska-backend:loadtest}
+    # vendor/ must hold the buska-core wheel: run `make fetch-buska-core` first.
     build:
       context: .
       dockerfile: Dockerfile

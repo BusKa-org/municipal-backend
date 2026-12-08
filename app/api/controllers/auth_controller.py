@@ -1,11 +1,11 @@
 from typing import Any
 
+from buska_core.exceptions import ValidationError
 from flask import Response, current_app, jsonify, make_response, request
 from flask_jwt_extended import unset_jwt_cookies
 from flask_restx import Namespace, Resource
 
 from app.api.contracts import auth_contract
-from app.core.exceptions import ValidationError
 from app.core.sessao_cookie import pede_cookie, resposta_com_cookie
 from app.schemas.auth_schema import LoginRequestSchema, TokenResponseSchema
 from app.services import auth_service

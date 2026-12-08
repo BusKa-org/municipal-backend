@@ -35,7 +35,8 @@ A API estará disponível em: **http://localhost:5000/docs**
 python3 -m venv .venv
 source .venv/bin/activate
 
-# 2. Instalar dependências
+# 2. Instalar dependências (baixa antes o wheel do buska-core da versão em
+#    .buska-core-version para vendor/; precisa de `gh auth login` uma vez)
 make install
 
 # 3. Iniciar banco de dados (em outro terminal)
@@ -221,8 +222,8 @@ Containers iniciados:
 
 ### Erro: Import errors para utilitários novos
 ```bash
-# Reinstalar dependências
-pip install -e "."
+# Reinstalar dependências (o buska-core vem do wheel em vendor/)
+make install-dev
 ```
 
 ### Logs não estão em formato legível

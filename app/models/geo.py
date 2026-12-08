@@ -1,5 +1,6 @@
 import uuid
 
+from buska_core.models import EnderecoMixin, PontoMixin
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship
 
@@ -7,19 +8,12 @@ from .base import db
 from .enum import TipoInstituicao
 
 
-class Ponto(db.Model):
+class Ponto(PontoMixin, db.Model):
     __tablename__ = "ponto"
 
-    id = db.Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     prefeitura_id = db.Column(
         UUID(as_uuid=True), db.ForeignKey("prefeitura.id", ondelete="CASCADE"), nullable=False
     )
-    latitude = db.Column(db.Numeric(10, 8), nullable=False)
-    longitude = db.Column(db.Numeric(11, 8), nullable=False)
-    apelido = db.Column(db.String(100))
-    # Note: 'geom' column is a generated column in PostgreSQL, managed by DB
-
-    created_at = db.Column(db.DateTime(timezone=True), server_default=db.func.now())
 
     endereco = relationship(
         "Endereco", back_populates="ponto", uselist=False, cascade="all, delete-orphan"
@@ -40,26 +34,12 @@ class Ponto(db.Model):
         }
 
 
-class Endereco(db.Model):
+class Endereco(EnderecoMixin, db.Model):
     __tablename__ = "endereco"
 
-    id = db.Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    logradouro = db.Column(db.String(150))
-    numero = db.Column(db.String(20))
-    bairro = db.Column(db.String(100))
-    cidade = db.Column(db.String(100))
-    cep = db.Column(db.String(10))
-    estado = db.Column(db.String(2))
-    complemento = db.Column(db.String(100))
     # Endereço de moradia do aluno, sem ponto: some junto com a conta.
     aluno_id = db.Column(
         UUID(as_uuid=True), db.ForeignKey("aluno.usuario_id", ondelete="CASCADE"), nullable=True
-    )
-
-    ponto_id = db.Column(
-        UUID(as_uuid=True),
-        db.ForeignKey("ponto.id", ondelete="SET NULL"),
-        nullable=True,  # Matches DB: ON DELETE SET NULL
     )
 
     ponto = relationship("Ponto", back_populates="endereco")
