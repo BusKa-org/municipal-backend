@@ -74,6 +74,7 @@ class AuthForgotPassword(Resource):
         responses={
             200: "If request accepted (email sent if user exists)",
             400: "Invalid email format",
+            429: "Too many requests - rate limited",
         },
     )
     @api.expect(models["forgot_password_request"])
@@ -96,6 +97,7 @@ class AuthResetPassword(Resource):
         responses={
             200: "Senha redefinida",
             400: "Token inválido ou expirado, senhas diferentes ou senha fraca",
+            429: "Too many requests - rate limited",
         },
     )
     @api.expect(models["reset_password_request"])

@@ -172,7 +172,7 @@ class UserChangePassword(Resource):
         responses={
             200: "Password changed successfully",
             400: "Validation error",
-            429: "Troca travada por 15 minutos depois de 5 erros da senha atual",
+            429: "Rate limit, ou troca travada por 15 minutos depois de 5 erros da senha atual",
         },
     )
     @api.expect(models["change_password_request"])
