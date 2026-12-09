@@ -1,13 +1,17 @@
 from typing import Any
 
-from flask import Response, current_app, jsonify, make_response, request
+from flask import Response, jsonify, make_response, request
 from flask_jwt_extended import unset_jwt_cookies
 from flask_restx import Namespace, Resource
 
 from app.api.contracts import auth_contract
-from app.core.exceptions import ValidationError
 from app.core.sessao_cookie import pede_cookie, resposta_com_cookie
-from app.schemas.auth_schema import LoginRequestSchema, TokenResponseSchema
+from app.schemas.auth_schema import (
+    ForgotPasswordRequestSchema,
+    LoginRequestSchema,
+    ResetPasswordRequestSchema,
+    TokenResponseSchema,
+)
 from app.services import auth_service
 
 api = Namespace("auth", description="Autenticação e gerenciamento de sessão")
@@ -17,6 +21,8 @@ models = auth_contract.register_models(api)
 
 login_request_schema = LoginRequestSchema()
 token_response_schema = TokenResponseSchema()
+forgot_password_request_schema = ForgotPasswordRequestSchema()
+reset_password_request_schema = ResetPasswordRequestSchema()
 
 
 @api.route("/login")
@@ -71,13 +77,10 @@ class AuthForgotPassword(Resource):
     @api.expect(models["forgot_password_request"])
     def post(self) -> tuple[dict[str, Any], int]:
         """Request password recovery. Sends email with reset link if the user exists."""
-        data = request.get_json() or {}
-        email = (data.get("email") or "").strip()
-        if not email:
-            raise ValidationError("E-mail é obrigatório")
-        # URL pública configurada: request.url_root vira http:// atrás do nginx sem ProxyFix.
-        base_url = (current_app.config.get("FRONTEND_URL") or request.url_root).rstrip("/")
-        auth_service.request_password_reset(email, base_url)
+        data = request.get_json(silent=True) or {}
+        payload = forgot_password_request_schema.load(data)
+
+        auth_service.request_password_reset(payload["email"])
         return {
             "message": "Se o e-mail estiver cadastrado, você receberá um link para redefinir a senha."
         }, 200
@@ -94,16 +97,9 @@ class AuthResetPassword(Resource):
     )
     @api.expect(models["reset_password_request"])
     def post(self) -> tuple[dict[str, Any], int]:
-        """Redefine a senha com o token recebido por e-mail (tela do app em /redefinir-senha)."""
+        """Reset password with the token from the e-mail link (sent by the frontend)."""
         data = request.get_json(silent=True) or {}
-        token = (data.get("token") or "").strip()
-        new_password = (data.get("new_password") or "").strip()
-        confirm = (data.get("confirm_password") or "").strip()
-        if not token:
-            raise ValidationError("Token é obrigatório")
-        if not new_password:
-            raise ValidationError("Nova senha é obrigatória")
-        if new_password != confirm:
-            raise ValidationError("As senhas não coincidem")
-        auth_service.reset_password(token, new_password)
+        payload = reset_password_request_schema.load(data)
+
+        auth_service.reset_password(payload["token"], payload["new_password"])
         return {"message": "Senha redefinida com sucesso. Faça login com a nova senha."}, 200

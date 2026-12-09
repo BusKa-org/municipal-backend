@@ -153,7 +153,7 @@ def login_user(data: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def request_password_reset(email_raw: str, base_url: str) -> None:
+def request_password_reset(email_raw: str) -> None:
     """
     Send password recovery email with link if the user exists.
     Always returns without error (does not reveal if email exists).
@@ -175,7 +175,8 @@ def request_password_reset(email_raw: str, base_url: str) -> None:
     with transactional():
         db.session.add(reset_record)
 
-    link = f"{base_url.rstrip('/')}/redefinir-senha/{token}"
+    frontend_url = current_app.config.get("FRONTEND_URL") or "http://localhost:8081"
+    link = f"{frontend_url.rstrip('/')}/redefinir-senha/{token}"
     subject = "Recuperação de senha - BusKá"
     body_plain = (
         f"Olá, {user.nome}.\n\n"

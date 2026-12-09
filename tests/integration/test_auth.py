@@ -67,13 +67,15 @@ def test_reset_post_senha_curta_400_json(client, aluno, _db):
 
 
 @pytest.mark.integration
-def test_reset_post_senhas_diferentes_400_json(client, aluno, _db):
+def test_reset_post_senhas_diferentes_erra_no_confirm_password(client, aluno, _db):
     token = _token_reset(_db, aluno.user.id)
     r = client.post(
         "/v1/auth/reset-password",
         json={"token": token, "new_password": "NovaSenha123!", "confirm_password": "Outra123!"},
     )
-    assert r.status_code == 400
+    assert r.status_code == 400, r.get_data(as_text=True)
+    details = r.get_json()["error"]["details"]
+    assert details == {"confirm_password": ["As senhas não coincidem"]}
 
 
 @pytest.mark.integration
@@ -88,14 +90,14 @@ def test_reset_post_json_preserva_resposta_json(client, aluno, _db):
 
 
 @pytest.mark.integration
-def test_reset_post_json_token_invalido_400_json(client):
+def test_reset_password_token_invalido_mantem_mensagem_de_link(client):
     r = client.post(
         "/v1/auth/reset-password",
         json={
-            "token": "nope",
+            "token": "nao-existe",
             "new_password": "NovaSenha123!",
             "confirm_password": "NovaSenha123!",
         },
     )
-    assert r.status_code == 400
-    assert "error" in r.get_json()
+    assert r.status_code == 400, r.get_data(as_text=True)
+    assert r.get_json()["error"]["message"] == "Link inválido ou expirado"

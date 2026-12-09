@@ -5,8 +5,11 @@
     "/v1/alunos/": {
       "get": {
         "responses": {
+          "400": {
+            "description": "Parâmetros inválidos ou ausentes"
+          },
           "200": {
-            "description": "Success",
+            "description": "Lista de alunos retornada com sucesso",
             "schema": {
               "$ref": "#/definitions/AlunoListResponse"
             }
@@ -14,12 +17,89 @@
         },
         "summary": "Gestor vê lista de alunos cadastrados",
         "operationId": "list_alunos_gestor",
+        "parameters": [
+          {
+            "in": "query",
+            "description": "Filter by status (PENDING_APPROVAL, ACTIVE, ...)",
+            "name": "status",
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "alunos"
+        ]
+      }
+    },
+    "/v1/alunos/guardian-consent/{token}": {
+      "parameters": [
+        {
+          "name": "token",
+          "in": "path",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Success",
+            "schema": {
+              "$ref": "#/definitions/GuardianConsentResponse"
+            }
+          }
+        },
+        "summary": "(Público) Busca dados do aluno para a tela de consentimento do responsável",
+        "operationId": "guardian_consent_info",
+        "security": [],
+        "tags": [
+          "alunos"
+        ]
+      },
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success",
+            "schema": {
+              "$ref": "#/definitions/AlunoResponse"
+            }
+          }
+        },
+        "summary": "(Público) Responsável confirma consentimento para o aluno menor",
+        "operationId": "guardian_consent_confirm",
+        "security": [],
         "tags": [
           "alunos"
         ]
       }
     },
     "/v1/alunos/me": {
+      "delete": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "Aluno exclui sua conta",
+        "operationId": "aluno_delete",
+        "tags": [
+          "alunos"
+        ]
+      },
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Success",
+            "schema": {
+              "$ref": "#/definitions/AlunoResponse"
+            }
+          }
+        },
+        "summary": "Aluno lê seu próprio perfil (inclui o endereço de moradia)",
+        "operationId": "aluno_get_profile",
+        "tags": [
+          "alunos"
+        ]
+      },
       "put": {
         "responses": {
           "200": {
@@ -41,18 +121,6 @@
             }
           }
         ],
-        "tags": [
-          "alunos"
-        ]
-      },
-      "delete": {
-        "responses": {
-          "200": {
-            "description": "Success"
-          }
-        },
-        "summary": "Aluno exclui sua conta",
-        "operationId": "aluno_delete",
         "tags": [
           "alunos"
         ]
@@ -81,6 +149,53 @@
           }
         ],
         "security": [],
+        "tags": [
+          "alunos"
+        ]
+      }
+    },
+    "/v1/alunos/{aluno_id}": {
+      "parameters": [
+        {
+          "name": "aluno_id",
+          "in": "path",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Success",
+            "schema": {
+              "$ref": "#/definitions/AlunoResponse"
+            }
+          }
+        },
+        "summary": "(Gestor) Obtém detalhes completos de um aluno",
+        "operationId": "get_aluno_detail",
+        "tags": [
+          "alunos"
+        ]
+      }
+    },
+    "/v1/alunos/{aluno_id}/aprovar": {
+      "parameters": [
+        {
+          "name": "aluno_id",
+          "in": "path",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "(Gestor) Aprova cadastro de um aluno menor",
+        "operationId": "aprovar_aluno",
         "tags": [
           "alunos"
         ]
@@ -148,6 +263,236 @@
         ],
         "tags": [
           "auth"
+        ]
+      }
+    },
+    "/v1/auth/logout": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Cookie de sessão apagado"
+          }
+        },
+        "summary": "Apaga o cookie de sessão do site",
+        "description": "Para o app não muda nada, ele descarta o token.",
+        "operationId": "auth_logout",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/v1/auth/reset-password": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Senha redefinida"
+          },
+          "400": {
+            "description": "Token inválido ou expirado, senhas diferentes ou senha fraca"
+          }
+        },
+        "summary": "Reset password with the token from the e-mail link (sent by the frontend)",
+        "operationId": "auth_reset_password",
+        "parameters": [
+          {
+            "name": "payload",
+            "required": true,
+            "in": "body",
+            "schema": {
+              "$ref": "#/definitions/ResetPasswordRequest"
+            }
+          }
+        ],
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/v1/cep/{cep}": {
+      "parameters": [
+        {
+          "name": "cep",
+          "in": "path",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "get": {
+        "responses": {
+          "503": {
+            "description": "Serviço de CEP indisponível"
+          },
+          "429": {
+            "description": "Limite de consultas por minuto excedido"
+          },
+          "404": {
+            "description": "CEP não encontrado"
+          },
+          "400": {
+            "description": "CEP com formato inválido"
+          },
+          "200": {
+            "description": "Success",
+            "schema": {
+              "$ref": "#/definitions/CepResponse"
+            }
+          }
+        },
+        "summary": "Consulta um CEP na ViaCEP (sem autenticação)",
+        "operationId": "consultar_cep",
+        "tags": [
+          "cep"
+        ]
+      }
+    },
+    "/v1/convites/": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Success",
+            "schema": {
+              "$ref": "#/definitions/ConviteListResponse"
+            }
+          }
+        },
+        "operationId": "list_convites",
+        "tags": [
+          "convites"
+        ]
+      },
+      "post": {
+        "responses": {
+          "201": {
+            "description": "Resultado por linha",
+            "schema": {
+              "$ref": "#/definitions/ConviteLoteResponse"
+            }
+          }
+        },
+        "summary": "Pré-cadastra alunos em lote (até 500)",
+        "description": "Os e-mails saem pelo job de envio.",
+        "operationId": "create_convites",
+        "parameters": [
+          {
+            "name": "payload",
+            "required": true,
+            "in": "body",
+            "schema": {
+              "$ref": "#/definitions/ConviteLoteRequest"
+            }
+          }
+        ],
+        "tags": [
+          "convites"
+        ]
+      }
+    },
+    "/v1/convites/aceite/{token}": {
+      "parameters": [
+        {
+          "name": "token",
+          "in": "path",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "Público",
+        "description": "Cria a conta do aluno a partir do convite.",
+        "operationId": "aceitar_convite",
+        "parameters": [
+          {
+            "name": "payload",
+            "required": true,
+            "in": "body",
+            "schema": {
+              "$ref": "#/definitions/ConviteAceiteRequest"
+            }
+          }
+        ],
+        "tags": [
+          "convites"
+        ]
+      }
+    },
+    "/v1/convites/aceite/{token}/validar": {
+      "parameters": [
+        {
+          "name": "token",
+          "in": "path",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "Público",
+        "description": "Com o PIN correto, devolve os dados do convite e os termos de uso.",
+        "operationId": "validar_pin_convite",
+        "parameters": [
+          {
+            "name": "payload",
+            "required": true,
+            "in": "body",
+            "schema": {
+              "$ref": "#/definitions/ConviteValidarPinRequest"
+            }
+          }
+        ],
+        "tags": [
+          "convites"
+        ]
+      }
+    },
+    "/v1/convites/{id}": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "delete": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "operationId": "cancelar_convite",
+        "tags": [
+          "convites"
+        ]
+      }
+    },
+    "/v1/convites/{id}/reenviar": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "Volta o convite para a fila: link e PIN novos, os anteriores deixam de valer",
+        "operationId": "reenviar_convite",
+        "tags": [
+          "convites"
         ]
       }
     },
@@ -265,7 +610,54 @@
         ]
       }
     },
+    "/v1/feedback": {
+      "post": {
+        "responses": {
+          "201": {
+            "description": "Feedback registrado",
+            "schema": {
+              "$ref": "#/definitions/FeedbackResponse"
+            }
+          },
+          "400": {
+            "description": "Validation error"
+          },
+          "401": {
+            "description": "Unauthorized"
+          }
+        },
+        "summary": "Registra um relato do usuário logado",
+        "operationId": "criar_feedback",
+        "parameters": [
+          {
+            "name": "payload",
+            "required": true,
+            "in": "body",
+            "schema": {
+              "$ref": "#/definitions/FeedbackRequest"
+            }
+          }
+        ],
+        "tags": [
+          "feedback"
+        ]
+      }
+    },
     "/v1/instituicoes/": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Success",
+            "schema": {
+              "$ref": "#/definitions/InstituicaoListResponse"
+            }
+          }
+        },
+        "operationId": "list_instituicoes",
+        "tags": [
+          "instituicoes"
+        ]
+      },
       "post": {
         "responses": {
           "201": {
@@ -290,17 +682,35 @@
         "tags": [
           "instituicoes"
         ]
-      },
+      }
+    },
+    "/v1/instituicoes/busca": {
       "get": {
         "responses": {
           "200": {
             "description": "Success",
             "schema": {
-              "$ref": "#/definitions/InstituicaoListResponse"
+              "$ref": "#/definitions/InstituicaoBuscaResponse"
             }
           }
         },
-        "operationId": "list_instituicoes",
+        "summary": "Busca instituições da prefeitura do usuário, melhores resultados primeiro",
+        "operationId": "buscar_instituicoes",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "type": "string",
+            "description": "Texto da busca: nome ou sigla, sem diferenciar acento nem maiúscula (máx. 100)"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "type": "integer",
+            "description": "Quantidade de resultados (1 a 50, padrão 20)",
+            "default": 20
+          }
+        ],
         "tags": [
           "instituicoes"
         ]
@@ -373,6 +783,30 @@
       }
     },
     "/v1/notificacoes/": {
+      "delete": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "Exclui todas as notificações do usuário logado",
+        "operationId": "excluir_minhas_notificacoes",
+        "tags": [
+          "notificacoes"
+        ]
+      },
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "Lista as notificações do usuário logado",
+        "operationId": "listar_minhas_notificacoes",
+        "tags": [
+          "notificacoes"
+        ]
+      },
       "post": {
         "responses": {
           "200": {
@@ -394,15 +828,39 @@
         "tags": [
           "notificacoes"
         ]
-      },
+      }
+    },
+    "/v1/notificacoes/nao-lidas": {
       "get": {
         "responses": {
           "200": {
             "description": "Success"
           }
         },
-        "summary": "Lista as notificações do usuário logado",
-        "operationId": "listar_minhas_notificacoes",
+        "summary": "Conta as notificações não lidas do usuário logado",
+        "operationId": "contar_notificacoes_nao_lidas",
+        "tags": [
+          "notificacoes"
+        ]
+      }
+    },
+    "/v1/notificacoes/{id}": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "delete": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "Exclui uma notificação do usuário logado",
+        "operationId": "excluir_notificacao",
         "tags": [
           "notificacoes"
         ]
@@ -430,7 +888,97 @@
         ]
       }
     },
+    "/v1/ocorrencias/": {
+      "get": {
+        "responses": {
+          "400": {
+            "description": "Parâmetros inválidos ou ausentes"
+          },
+          "200": {
+            "description": "Lista de ocorrências retornada com sucesso"
+          }
+        },
+        "summary": "(Gestor) Lista ocorrências da prefeitura",
+        "operationId": "listar_ocorrencias",
+        "parameters": [
+          {
+            "in": "query",
+            "description": "Filter by status (ABERTA, RESOLVIDA)",
+            "name": "status",
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "ocorrencias"
+        ]
+      },
+      "post": {
+        "responses": {
+          "201": {
+            "description": "Ocorrência registrada",
+            "schema": {
+              "$ref": "#/definitions/OcorrenciaResponse"
+            }
+          }
+        },
+        "summary": "(Aluno / Motorista) Reporta um problema",
+        "operationId": "criar_ocorrencia",
+        "parameters": [
+          {
+            "name": "payload",
+            "required": true,
+            "in": "body",
+            "schema": {
+              "$ref": "#/definitions/OcorrenciaInput"
+            }
+          }
+        ],
+        "tags": [
+          "ocorrencias"
+        ]
+      }
+    },
+    "/v1/ocorrencias/{ocorrencia_id}/resolver": {
+      "parameters": [
+        {
+          "name": "ocorrencia_id",
+          "in": "path",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "patch": {
+        "responses": {
+          "200": {
+            "description": "Ocorrência resolvida",
+            "schema": {
+              "$ref": "#/definitions/OcorrenciaResponse"
+            }
+          }
+        },
+        "summary": "(Gestor) Marca uma ocorrência como resolvida",
+        "operationId": "resolver_ocorrencia",
+        "tags": [
+          "ocorrencias"
+        ]
+      }
+    },
     "/v1/onibus/": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Success",
+            "schema": {
+              "$ref": "#/definitions/OnibusListResponse"
+            }
+          }
+        },
+        "summary": "Lista a frota da prefeitura",
+        "operationId": "list_onibus",
+        "tags": [
+          "onibus"
+        ]
+      },
       "post": {
         "responses": {
           "201": {
@@ -452,21 +1000,6 @@
             }
           }
         ],
-        "tags": [
-          "onibus"
-        ]
-      },
-      "get": {
-        "responses": {
-          "200": {
-            "description": "Success",
-            "schema": {
-              "$ref": "#/definitions/OnibusListResponse"
-            }
-          }
-        },
-        "summary": "Lista a frota da prefeitura",
-        "operationId": "list_onibus",
         "tags": [
           "onibus"
         ]
@@ -493,6 +1026,31 @@
           "onibus"
         ]
       },
+      "patch": {
+        "responses": {
+          "200": {
+            "description": "Updated",
+            "schema": {
+              "$ref": "#/definitions/OnibusResponse"
+            }
+          }
+        },
+        "summary": "Atualiza dados de um ônibus",
+        "operationId": "update_onibus",
+        "parameters": [
+          {
+            "name": "payload",
+            "required": true,
+            "in": "body",
+            "schema": {
+              "$ref": "#/definitions/OnibusUpdateRequest"
+            }
+          }
+        ],
+        "tags": [
+          "onibus"
+        ]
+      },
       "get": {
         "responses": {
           "200": {
@@ -510,6 +1068,20 @@
       }
     },
     "/v1/pontos/": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Success",
+            "schema": {
+              "$ref": "#/definitions/PontoListResponse"
+            }
+          }
+        },
+        "operationId": "list_pontos",
+        "tags": [
+          "pontos"
+        ]
+      },
       "post": {
         "responses": {
           "201": {
@@ -533,20 +1105,6 @@
         "tags": [
           "pontos"
         ]
-      },
-      "get": {
-        "responses": {
-          "200": {
-            "description": "Success",
-            "schema": {
-              "$ref": "#/definitions/PontoListResponse"
-            }
-          }
-        },
-        "operationId": "list_pontos",
-        "tags": [
-          "pontos"
-        ]
       }
     },
     "/v1/pontos/{id}": {
@@ -558,30 +1116,6 @@
           "type": "string"
         }
       ],
-      "put": {
-        "responses": {
-          "200": {
-            "description": "Success",
-            "schema": {
-              "$ref": "#/definitions/PontoResponse"
-            }
-          }
-        },
-        "operationId": "update_ponto",
-        "parameters": [
-          {
-            "name": "payload",
-            "required": true,
-            "in": "body",
-            "schema": {
-              "$ref": "#/definitions/PontoUpdateRequest"
-            }
-          }
-        ],
-        "tags": [
-          "pontos"
-        ]
-      },
       "delete": {
         "responses": {
           "200": {
@@ -606,9 +1140,47 @@
         "tags": [
           "pontos"
         ]
+      },
+      "put": {
+        "responses": {
+          "200": {
+            "description": "Success",
+            "schema": {
+              "$ref": "#/definitions/PontoResponse"
+            }
+          }
+        },
+        "operationId": "update_ponto",
+        "parameters": [
+          {
+            "name": "payload",
+            "required": true,
+            "in": "body",
+            "schema": {
+              "$ref": "#/definitions/PontoUpdateRequest"
+            }
+          }
+        ],
+        "tags": [
+          "pontos"
+        ]
       }
     },
     "/v1/rotas/": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Success",
+            "schema": {
+              "$ref": "#/definitions/RotaListResponse"
+            }
+          }
+        },
+        "operationId": "list_rotas",
+        "tags": [
+          "rotas"
+        ]
+      },
       "post": {
         "responses": {
           "201": {
@@ -632,17 +1204,29 @@
         "tags": [
           "rotas"
         ]
-      },
+      }
+    },
+    "/v1/rotas/abertura-municipal": {
       "get": {
         "responses": {
           "200": {
-            "description": "Success",
-            "schema": {
-              "$ref": "#/definitions/RotaListResponse"
-            }
+            "description": "Success"
           }
         },
-        "operationId": "list_rotas",
+        "summary": "(Gestor) Se a prefeitura aceita alunos de outras prefeituras",
+        "operationId": "get_abertura_municipal",
+        "tags": [
+          "rotas"
+        ]
+      },
+      "patch": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "(Gestor) Liga ou desliga a entrada de alunos de outras prefeituras",
+        "operationId": "set_abertura_municipal",
         "tags": [
           "rotas"
         ]
@@ -673,27 +1257,6 @@
           "type": "string"
         }
       ],
-      "put": {
-        "responses": {
-          "200": {
-            "description": "Success"
-          }
-        },
-        "operationId": "update_rota",
-        "parameters": [
-          {
-            "name": "payload",
-            "required": true,
-            "in": "body",
-            "schema": {
-              "$ref": "#/definitions/RotaUpdateRequest"
-            }
-          }
-        ],
-        "tags": [
-          "rotas"
-        ]
-      },
       "delete": {
         "responses": {
           "200": {
@@ -718,6 +1281,27 @@
         "tags": [
           "rotas"
         ]
+      },
+      "put": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "operationId": "update_rota",
+        "parameters": [
+          {
+            "name": "payload",
+            "required": true,
+            "in": "body",
+            "schema": {
+              "$ref": "#/definitions/RotaUpdateRequest"
+            }
+          }
+        ],
+        "tags": [
+          "rotas"
+        ]
       }
     },
     "/v1/rotas/{id}/horarios": {
@@ -729,6 +1313,20 @@
           "type": "string"
         }
       ],
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Success",
+            "schema": {
+              "$ref": "#/definitions/RotaHorarioListResponse"
+            }
+          }
+        },
+        "operationId": "list_rota_horarios",
+        "tags": [
+          "rotas"
+        ]
+      },
       "post": {
         "responses": {
           "201": {
@@ -749,20 +1347,6 @@
             }
           }
         ],
-        "tags": [
-          "rotas"
-        ]
-      },
-      "get": {
-        "responses": {
-          "200": {
-            "description": "Success",
-            "schema": {
-              "$ref": "#/definitions/RotaHorarioListResponse"
-            }
-          }
-        },
-        "operationId": "list_rota_horarios",
         "tags": [
           "rotas"
         ]
@@ -800,6 +1384,116 @@
         ]
       }
     },
+    "/v1/rotas/{id}/instituicoes/ordem": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Success",
+            "schema": {
+              "$ref": "#/definitions/RotaInstituicoesOrdemResponse"
+            }
+          }
+        },
+        "operationId": "get_rota_instituicoes_ordem",
+        "tags": [
+          "rotas"
+        ]
+      },
+      "put": {
+        "responses": {
+          "200": {
+            "description": "Success",
+            "schema": {
+              "$ref": "#/definitions/RotaInstituicoesOrdemResponse"
+            }
+          }
+        },
+        "operationId": "set_rota_instituicoes_ordem",
+        "parameters": [
+          {
+            "name": "payload",
+            "required": true,
+            "in": "body",
+            "schema": {
+              "$ref": "#/definitions/RotaInstituicoesOrdemRequest"
+            }
+          }
+        ],
+        "tags": [
+          "rotas"
+        ]
+      }
+    },
+    "/v1/rotas/{id}/meu-ponto-embarque": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "delete": {
+        "responses": {
+          "200": {
+            "description": "Success",
+            "schema": {
+              "$ref": "#/definitions/RotaMeuPontoEmbarqueResponse"
+            }
+          }
+        },
+        "operationId": "delete_meu_ponto_embarque",
+        "tags": [
+          "rotas"
+        ]
+      },
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Success",
+            "schema": {
+              "$ref": "#/definitions/RotaMeuPontoEmbarqueResponse"
+            }
+          }
+        },
+        "operationId": "get_meu_ponto_embarque",
+        "tags": [
+          "rotas"
+        ]
+      },
+      "put": {
+        "responses": {
+          "200": {
+            "description": "Success",
+            "schema": {
+              "$ref": "#/definitions/RotaMeuPontoEmbarqueResponse"
+            }
+          }
+        },
+        "operationId": "set_meu_ponto_embarque",
+        "parameters": [
+          {
+            "name": "payload",
+            "required": true,
+            "in": "body",
+            "schema": {
+              "$ref": "#/definitions/RotaMeuPontoEmbarqueRequest"
+            }
+          }
+        ],
+        "tags": [
+          "rotas"
+        ]
+      }
+    },
     "/v1/rotas/{id}/pontos": {
       "parameters": [
         {
@@ -809,6 +1503,20 @@
           "type": "string"
         }
       ],
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Success",
+            "schema": {
+              "$ref": "#/definitions/PontoFlatListResponse"
+            }
+          }
+        },
+        "operationId": "list_rota_pontos",
+        "tags": [
+          "rotas"
+        ]
+      },
       "post": {
         "responses": {
           "200": {
@@ -826,20 +1534,6 @@
             }
           }
         ],
-        "tags": [
-          "rotas"
-        ]
-      },
-      "get": {
-        "responses": {
-          "200": {
-            "description": "Success",
-            "schema": {
-              "$ref": "#/definitions/PontoFlatListResponse"
-            }
-          }
-        },
-        "operationId": "list_rota_pontos",
         "tags": [
           "rotas"
         ]
@@ -893,6 +1587,39 @@
         ],
         "tags": [
           "routing"
+        ]
+      }
+    },
+    "/v1/telemetria": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Lote recebido",
+            "schema": {
+              "$ref": "#/definitions/TelemetriaResposta"
+            }
+          },
+          "400": {
+            "description": "Lote inválido"
+          },
+          "401": {
+            "description": "Unauthorized"
+          }
+        },
+        "summary": "Recebe um lote de até 50 eventos de uso do usuário logado",
+        "operationId": "enviar_telemetria",
+        "parameters": [
+          {
+            "name": "payload",
+            "required": true,
+            "in": "body",
+            "schema": {
+              "$ref": "#/definitions/TelemetriaLote"
+            }
+          }
+        ],
+        "tags": [
+          "telemetria"
         ]
       }
     },
@@ -961,11 +1688,8 @@
           "400": {
             "description": "Validation error"
           },
-          "401": {
-            "description": "Incorrect current password"
-          },
           "429": {
-            "description": "Too many attempts - rate limited"
+            "description": "Troca travada por 15 minutos depois de 5 erros da senha atual"
           }
         },
         "summary": "Altera a senha do usuário logado (Requer senha atual)",
@@ -1030,9 +1754,70 @@
         "tags": [
           "users"
         ]
+      },
+      "patch": {
+        "responses": {
+          "200": {
+            "description": "Updated",
+            "schema": {
+              "$ref": "#/definitions/UserResponse"
+            }
+          },
+          "400": {
+            "description": "Validation error"
+          },
+          "409": {
+            "description": "Conflict"
+          }
+        },
+        "summary": "Atualiza perfil do usuário logado (nome, telefone, receber_notificacoes, cnh)",
+        "operationId": "update_my_profile",
+        "parameters": [
+          {
+            "name": "payload",
+            "required": true,
+            "in": "body",
+            "schema": {
+              "$ref": "#/definitions/UpdateProfileRequest"
+            }
+          }
+        ],
+        "tags": [
+          "users"
+        ]
       }
     },
     "/v1/users/motoristas": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Success",
+            "schema": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/UserListResponse"
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - not a gestor"
+          }
+        },
+        "summary": "Lista motoristas do mesmo município do Gestor",
+        "operationId": "list_motoristas",
+        "parameters": [
+          {
+            "name": "X-Fields",
+            "in": "header",
+            "type": "string",
+            "format": "mask",
+            "description": "An optional fields mask"
+          }
+        ],
+        "tags": [
+          "users"
+        ]
+      },
       "post": {
         "responses": {
           "201": {
@@ -1066,33 +1851,34 @@
         "tags": [
           "users"
         ]
-      },
-      "get": {
+      }
+    },
+    "/v1/users/motoristas/{motorista_id}": {
+      "parameters": [
+        {
+          "name": "motorista_id",
+          "in": "path",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "delete": {
         "responses": {
           "200": {
-            "description": "Success",
-            "schema": {
-              "type": "array",
-              "items": {
-                "$ref": "#/definitions/UserListResponse"
-              }
-            }
+            "description": "Deleted"
           },
           "403": {
-            "description": "Forbidden - not a gestor"
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "400": {
+            "description": "Has linked trips"
           }
         },
-        "summary": "Lista motoristas do mesmo município do Gestor",
-        "operationId": "list_motoristas",
-        "parameters": [
-          {
-            "name": "X-Fields",
-            "in": "header",
-            "type": "string",
-            "format": "mask",
-            "description": "An optional fields mask"
-          }
-        ],
+        "summary": "Gestor remove um motorista",
+        "operationId": "delete_motorista",
         "tags": [
           "users"
         ]
@@ -1131,30 +1917,6 @@
       }
     },
     "/v1/viagens/": {
-      "post": {
-        "responses": {
-          "201": {
-            "description": "Created",
-            "schema": {
-              "$ref": "#/definitions/ViagemResponse"
-            }
-          }
-        },
-        "operationId": "create_viagem",
-        "parameters": [
-          {
-            "name": "payload",
-            "required": true,
-            "in": "body",
-            "schema": {
-              "$ref": "#/definitions/ViagemCreateRequest"
-            }
-          }
-        ],
-        "tags": [
-          "viagens"
-        ]
-      },
       "get": {
         "responses": {
           "200": {
@@ -1195,6 +1957,30 @@
             "in": "query",
             "type": "string",
             "description": "UUID da rota"
+          }
+        ],
+        "tags": [
+          "viagens"
+        ]
+      },
+      "post": {
+        "responses": {
+          "201": {
+            "description": "Created",
+            "schema": {
+              "$ref": "#/definitions/ViagemResponse"
+            }
+          }
+        },
+        "operationId": "create_viagem",
+        "parameters": [
+          {
+            "name": "payload",
+            "required": true,
+            "in": "body",
+            "schema": {
+              "$ref": "#/definitions/ViagemCreateRequest"
+            }
           }
         ],
         "tags": [
@@ -1309,7 +2095,7 @@
             "description": "Trip cancelled successfully"
           }
         },
-        "summary": "Cancela uma viagem agendada e notifica alunos (Gestor)",
+        "summary": "Cancela uma viagem agendada e notifica os envolvidos (Gestor ou o Motorista da viagem)",
         "operationId": "cancelar_viagem",
         "tags": [
           "viagens"
@@ -1359,6 +2145,18 @@
           "type": "string"
         }
       ],
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "(Aluno/Motorista) Obtém a localização atual do ônibus (viagem em andamento)",
+        "operationId": "obter_localizacao_onibus",
+        "tags": [
+          "viagens"
+        ]
+      },
       "post": {
         "responses": {
           "200": {
@@ -1380,15 +2178,38 @@
         "tags": [
           "viagens"
         ]
-      },
-      "get": {
+      }
+    },
+    "/v1/viagens/{id}/pontos": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "post": {
         "responses": {
-          "200": {
-            "description": "Success"
+          "201": {
+            "description": "Created",
+            "schema": {
+              "$ref": "#/definitions/ViagemResponse"
+            }
           }
         },
-        "summary": "(Aluno/Motorista) Obtém a localização atual do ônibus (viagem em andamento)",
-        "operationId": "obter_localizacao_onibus",
+        "summary": "(Motorista) Adiciona um ponto só a esta viagem em andamento",
+        "operationId": "adicionar_ponto_na_viagem",
+        "parameters": [
+          {
+            "name": "payload",
+            "required": true,
+            "in": "body",
+            "schema": {
+              "$ref": "#/definitions/ViagemPontoCreateRequest"
+            }
+          }
+        ],
         "tags": [
           "viagens"
         ]
@@ -1414,6 +2235,41 @@
         },
         "summary": "Lista todos os pontos de embarque disponíveis para esta viagem",
         "operationId": "list_pontos_embarque_viagem",
+        "tags": [
+          "viagens"
+        ]
+      }
+    },
+    "/v1/viagens/{id}/pontos-visitados": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Success",
+            "schema": {
+              "$ref": "#/definitions/ViagemChegadasResponse"
+            }
+          }
+        },
+        "summary": "(Motorista) Registra as chegadas aos pontos detectadas pelo app, em lote e sem duplicar",
+        "operationId": "registrar_chegadas",
+        "parameters": [
+          {
+            "name": "payload",
+            "required": true,
+            "in": "body",
+            "schema": {
+              "$ref": "#/definitions/ViagemChegadasRequest"
+            }
+          }
+        ],
         "tags": [
           "viagens"
         ]
@@ -1523,8 +2379,28 @@
       "description": "Área do Aluno (App)"
     },
     {
+      "name": "ocorrencias",
+      "description": "Registro de ocorrências / problemas"
+    },
+    {
       "name": "dashboard",
       "description": "Métricas e Relatórios para o Gestor"
+    },
+    {
+      "name": "feedback",
+      "description": "Relatos dos beta-testers (bug, sugestão, dúvida)"
+    },
+    {
+      "name": "telemetria",
+      "description": "Eventos de uso do app, sem dado pessoal"
+    },
+    {
+      "name": "convites",
+      "description": "Convites para o aluno concluir o cadastro"
+    },
+    {
+      "name": "cep",
+      "description": "Consulta de CEP (pública)"
     }
   ],
   "definitions": {
@@ -1599,6 +2475,28 @@
       },
       "type": "object"
     },
+    "ResetPasswordRequest": {
+      "required": [
+        "confirm_password",
+        "new_password",
+        "token"
+      ],
+      "properties": {
+        "token": {
+          "type": "string",
+          "description": "Token do link recebido por e-mail"
+        },
+        "new_password": {
+          "type": "string",
+          "description": "Nova senha (mínimo 8)"
+        },
+        "confirm_password": {
+          "type": "string",
+          "description": "Repetição da nova senha"
+        }
+      },
+      "type": "object"
+    },
     "UserListResponse": {
       "properties": {
         "items": {
@@ -1665,17 +2563,65 @@
           "type": "string",
           "description": "Matrícula (aluno)"
         },
-        "nome_pai": {
-          "type": "string",
-          "description": "Nome do pai (aluno)"
-        },
-        "nome_mae": {
-          "type": "string",
-          "description": "Nome da mãe (aluno)"
-        },
         "cnh": {
           "type": "string",
           "description": "CNH (motorista)"
+        },
+        "endereco": {
+          "description": "Endereço de moradia (aluno) ou null",
+          "allOf": [
+            {
+              "$ref": "#/definitions/UserEnderecoMoradia"
+            }
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "UserEnderecoMoradia": {
+      "properties": {
+        "logradouro": {
+          "type": "string"
+        },
+        "numero": {
+          "type": "string"
+        },
+        "bairro": {
+          "type": "string"
+        },
+        "cidade": {
+          "type": "string"
+        },
+        "estado": {
+          "type": "string",
+          "description": "UF"
+        },
+        "cep": {
+          "type": "string"
+        },
+        "complemento": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "UpdateProfileRequest": {
+      "properties": {
+        "nome": {
+          "type": "string",
+          "description": "Nome completo"
+        },
+        "telefone": {
+          "type": "string",
+          "description": "Telefone"
+        },
+        "receber_notificacoes": {
+          "type": "boolean",
+          "description": "Aceitar notificações"
+        },
+        "cnh": {
+          "type": "string",
+          "description": "CNH (apenas motoristas)"
         }
       },
       "type": "object"
@@ -1743,10 +2689,6 @@
         "cnh": {
           "type": "string",
           "description": "CNH"
-        },
-        "salario": {
-          "type": "number",
-          "description": "Salário"
         }
       },
       "type": "object"
@@ -1763,7 +2705,11 @@
         },
         "new_password": {
           "type": "string",
-          "description": "Nova senha"
+          "description": "Nova senha (8 a 128)"
+        },
+        "confirm_password": {
+          "type": "string",
+          "description": "Repetição da nova senha (opcional)"
         }
       },
       "type": "object"
@@ -1773,6 +2719,10 @@
         "message": {
           "type": "string",
           "description": "Mensagem de sucesso"
+        },
+        "token": {
+          "type": "string",
+          "description": "Token novo para este aparelho; os demais caducam"
         }
       },
       "type": "object"
@@ -1834,10 +2784,21 @@
         "capacidade": {
           "type": "integer",
           "description": "Capacidade de passageiros"
+        }
+      },
+      "type": "object"
+    },
+    "OnibusListResponse": {
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/OnibusResponse"
+          }
         },
-        "ano": {
+        "total": {
           "type": "integer",
-          "description": "Ano de fabricação"
+          "description": "Total de ônibus"
         }
       },
       "type": "object"
@@ -1867,17 +2828,19 @@
       },
       "type": "object"
     },
-    "OnibusListResponse": {
+    "OnibusUpdateRequest": {
       "properties": {
-        "items": {
-          "type": "array",
-          "items": {
-            "$ref": "#/definitions/OnibusResponse"
-          }
+        "placa": {
+          "type": "string",
+          "description": "Nova placa do veículo"
         },
-        "total": {
+        "modelo": {
+          "type": "string",
+          "description": "Novo modelo"
+        },
+        "capacidade": {
           "type": "integer",
-          "description": "Total de ônibus"
+          "description": "Nova capacidade de passageiros"
         }
       },
       "type": "object"
@@ -1958,6 +2921,21 @@
       },
       "type": "object"
     },
+    "RotaListResponse": {
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/RotaResponse"
+          }
+        },
+        "total": {
+          "type": "integer",
+          "description": "Total de rotas"
+        }
+      },
+      "type": "object"
+    },
     "RotaResponse": {
       "properties": {
         "id": {
@@ -1987,21 +2965,6 @@
         "municipio_uf": {
           "type": "string",
           "description": "UF do município"
-        }
-      },
-      "type": "object"
-    },
-    "RotaListResponse": {
-      "properties": {
-        "items": {
-          "type": "array",
-          "items": {
-            "$ref": "#/definitions/RotaResponse"
-          }
-        },
-        "total": {
-          "type": "integer",
-          "description": "Total de rotas"
         }
       },
       "type": "object"
@@ -2066,6 +3029,141 @@
         "ordem": {
           "type": "integer",
           "description": "Ordem"
+        },
+        "instituicao": {
+          "description": "Instituição de ensino no ponto (null quando não há)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/PontoInstituicaoResponse"
+            }
+          ]
+        },
+        "endereco": {
+          "type": "string",
+          "description": "Rua, número e bairro em uma linha (null quando não há endereço)"
+        }
+      },
+      "type": "object"
+    },
+    "PontoInstituicaoResponse": {
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "UUID da instituição"
+        },
+        "nome": {
+          "type": "string",
+          "description": "Nome da instituição"
+        },
+        "tipo": {
+          "type": "string",
+          "description": "Tipo (ex: Universidade Pública)"
+        }
+      },
+      "type": "object"
+    },
+    "RotaMeuPontoEmbarqueRequest": {
+      "properties": {
+        "ponto_embarque_id": {
+          "type": "string",
+          "description": "UUID de um ponto da rota (ida)"
+        },
+        "ponto_desembarque_id": {
+          "type": "string",
+          "description": "UUID de um ponto da rota (volta)"
+        }
+      },
+      "type": "object"
+    },
+    "RotaMeuPontoEmbarqueResponse": {
+      "properties": {
+        "rota_id": {
+          "type": "string",
+          "description": "UUID da rota"
+        },
+        "ponto_embarque": {
+          "$ref": "#/definitions/RotaPontoResumo"
+        },
+        "ponto_desembarque": {
+          "$ref": "#/definitions/RotaPontoResumo"
+        }
+      },
+      "type": "object"
+    },
+    "RotaPontoResumo": {
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "UUID do ponto"
+        },
+        "apelido": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "RotaInstituicoesOrdemRequest": {
+      "required": [
+        "instituicao_ids"
+      ],
+      "properties": {
+        "instituicao_ids": {
+          "type": "array",
+          "description": "UUIDs das instituições na ordem",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "type": "object"
+    },
+    "RotaInstituicoesOrdemResponse": {
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/RotaInstituicaoOrdemItem"
+          }
+        },
+        "total": {
+          "type": "integer",
+          "description": "Total de instituições ordenadas"
+        }
+      },
+      "type": "object"
+    },
+    "RotaInstituicaoOrdemItem": {
+      "properties": {
+        "instituicao_id": {
+          "type": "string",
+          "description": "UUID da instituição"
+        },
+        "nome": {
+          "type": "string",
+          "description": "Nome da instituição"
+        },
+        "tipo": {
+          "type": "string",
+          "description": "Tipo (ex: Universidade Pública)"
+        },
+        "ordem": {
+          "type": "integer",
+          "description": "Posição, começando em 0"
+        }
+      },
+      "type": "object"
+    },
+    "RotaHorarioListResponse": {
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/RotaHorarioResponse"
+          }
+        },
+        "total": {
+          "type": "integer",
+          "description": "Total de horários"
         }
       },
       "type": "object"
@@ -2094,21 +3192,6 @@
       },
       "type": "object"
     },
-    "RotaHorarioListResponse": {
-      "properties": {
-        "items": {
-          "type": "array",
-          "items": {
-            "$ref": "#/definitions/RotaHorarioResponse"
-          }
-        },
-        "total": {
-          "type": "integer",
-          "description": "Total de horários"
-        }
-      },
-      "type": "object"
-    },
     "RotaUpdateRequest": {
       "required": [
         "nome"
@@ -2125,20 +3208,6 @@
         "veiculo_padrao_id": {
           "type": "string",
           "description": "UUID do veículo padrão"
-        },
-        "pontos": {
-          "type": "array",
-          "description": "Pontos da rota",
-          "items": {
-            "$ref": "#/definitions/RotaPontoAddRequest"
-          }
-        },
-        "horarios": {
-          "type": "array",
-          "description": "Grade de horários",
-          "items": {
-            "$ref": "#/definitions/RotaHorarioCreateRequest"
-          }
         }
       },
       "type": "object"
@@ -2209,6 +3278,21 @@
       },
       "type": "object"
     },
+    "PontoListResponse": {
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/PontoResponse"
+          }
+        },
+        "total": {
+          "type": "integer",
+          "description": "Total de pontos"
+        }
+      },
+      "type": "object"
+    },
     "PontoResponse": {
       "properties": {
         "id": {
@@ -2234,21 +3318,6 @@
         "instituicao": {
           "type": "string",
           "description": "Instituição vinculada"
-        }
-      },
-      "type": "object"
-    },
-    "PontoListResponse": {
-      "properties": {
-        "items": {
-          "type": "array",
-          "items": {
-            "$ref": "#/definitions/PontoResponse"
-          }
-        },
-        "total": {
-          "type": "integer",
-          "description": "Total de pontos"
         }
       },
       "type": "object"
@@ -2354,7 +3423,15 @@
         },
         "ponto_embarque_id": {
           "type": "string",
-          "description": "UUID do ponto de embarque"
+          "description": "UUID do ponto confirmado ou, sem confirmação, o sugerido pelos padrões"
+        },
+        "ponto_destino_id": {
+          "type": "string",
+          "description": "UUID do ponto de destino confirmado ou sugerido, ou null"
+        },
+        "precisa_escolher_ponto": {
+          "type": "boolean",
+          "description": "true quando não confirmou e não há padrão para o sentido da viagem"
         }
       },
       "type": "object"
@@ -2370,7 +3447,19 @@
         },
         "ponto_embarque_id": {
           "type": "string",
-          "description": "UUID do ponto de embarque (opcional)"
+          "description": "Ponto da rota onde embarca (ida). Se omitido, vale o padrão lembrado"
+        },
+        "ponto_desembarque_id": {
+          "type": "string",
+          "description": "Ponto da rota onde desce (volta). Se omitido, vale o padrão lembrado"
+        },
+        "instituicao_id": {
+          "type": "string",
+          "description": "Instituição da rota onde o aluno sobe (volta) ou desce (ida), quando não é a dele. Se omitido, vale a instituição do cadastro"
+        },
+        "lembrar_escolha": {
+          "type": "boolean",
+          "description": "Guarda o ponto escolhido como padrão da rota (padrão: false)"
         }
       },
       "type": "object"
@@ -2391,7 +3480,44 @@
         },
         "ponto_embarque": {
           "type": "string",
-          "description": "UUID do ponto de embarque"
+          "description": "Apelido do ponto de embarque"
+        },
+        "ponto_destino": {
+          "type": "string",
+          "description": "Apelido do ponto de destino"
+        },
+        "ponto_embarque_id": {
+          "type": "string",
+          "description": "UUID do ponto de embarque (null quando o aluno não tem ponto)"
+        },
+        "ponto_destino_id": {
+          "type": "string",
+          "description": "UUID do ponto de destino (null quando o aluno não tem ponto)"
+        },
+        "instituicao": {
+          "description": "Instituição de ensino do aluno (null quando não tem)",
+          "allOf": [
+            {
+              "$ref": "#/definitions/ViagemAlunoInstituicaoResponse"
+            }
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "ViagemAlunoInstituicaoResponse": {
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "UUID da instituição"
+        },
+        "nome": {
+          "type": "string",
+          "description": "Nome da instituição"
+        },
+        "tipo": {
+          "type": "string",
+          "description": "Tipo (ex: Universidade Pública)"
         }
       },
       "type": "object"
@@ -2399,7 +3525,6 @@
     "ViagemCreateRequest": {
       "required": [
         "data",
-        "horario_id",
         "rota_id"
       ],
       "properties": {
@@ -2407,21 +3532,24 @@
           "type": "string",
           "description": "UUID da rota"
         },
-        "horario_id": {
-          "type": "string",
-          "description": "UUID do horário"
-        },
         "data": {
           "type": "string",
           "description": "Data (YYYY-MM-DD)"
+        }
+      },
+      "type": "object"
+    },
+    "ViagemListResponse": {
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ViagemResponse"
+          }
         },
-        "motorista_id": {
-          "type": "string",
-          "description": "UUID do motorista (opcional)"
-        },
-        "veiculo_id": {
-          "type": "string",
-          "description": "UUID do veículo (opcional)"
+        "total": {
+          "type": "integer",
+          "description": "Total de viagens"
         }
       },
       "type": "object"
@@ -2467,21 +3595,6 @@
       },
       "type": "object"
     },
-    "ViagemListResponse": {
-      "properties": {
-        "items": {
-          "type": "array",
-          "items": {
-            "$ref": "#/definitions/ViagemResponse"
-          }
-        },
-        "total": {
-          "type": "integer",
-          "description": "Total de viagens"
-        }
-      },
-      "type": "object"
-    },
     "ViagemLoteRequest": {
       "required": [
         "data"
@@ -2521,7 +3634,105 @@
       "properties": {
         "acao": {
           "type": "string",
-          "description": "iniciar ou finalizar"
+          "description": "INICIAR ou FINALIZAR"
+        }
+      },
+      "type": "object"
+    },
+    "ViagemPontoCreateRequest": {
+      "properties": {
+        "ponto_id": {
+          "type": "string",
+          "description": "UUID de ponto existente da prefeitura"
+        },
+        "apelido": {
+          "type": "string",
+          "description": "Nome do ponto novo (máx. 100)"
+        },
+        "latitude": {
+          "type": "number",
+          "description": "Latitude do ponto novo (-90 a 90)"
+        },
+        "longitude": {
+          "type": "number",
+          "description": "Longitude do ponto novo (-180 a 180)"
+        },
+        "posicao": {
+          "type": "string",
+          "description": "proxima (padrão) ou fim"
+        }
+      },
+      "type": "object"
+    },
+    "ViagemChegadasRequest": {
+      "required": [
+        "eventos"
+      ],
+      "properties": {
+        "eventos": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ChegadaEvento"
+          }
+        }
+      },
+      "type": "object"
+    },
+    "ChegadaEvento": {
+      "required": [
+        "detectado_em",
+        "ponto_id"
+      ],
+      "properties": {
+        "ponto_id": {
+          "type": "string",
+          "description": "UUID do ponto da viagem"
+        },
+        "detectado_em": {
+          "type": "string",
+          "description": "Hora da chegada no aparelho (ISO 8601)"
+        },
+        "latitude": {
+          "type": "number",
+          "description": "Posição do ônibus na chegada"
+        },
+        "longitude": {
+          "type": "number",
+          "description": "Posição do ônibus na chegada"
+        },
+        "origem": {
+          "type": "string",
+          "description": "auto, manual (padrão) ou conferencia"
+        }
+      },
+      "type": "object"
+    },
+    "ViagemChegadasResponse": {
+      "properties": {
+        "aceitos": {
+          "type": "array",
+          "description": "Pontos já registrados na viagem",
+          "items": {
+            "type": "string"
+          }
+        },
+        "rejeitados": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ChegadaRejeitada"
+          }
+        }
+      },
+      "type": "object"
+    },
+    "ChegadaRejeitada": {
+      "properties": {
+        "ponto_id": {
+          "type": "string"
+        },
+        "motivo": {
+          "type": "string",
+          "description": "ponto_fora_da_viagem, horario_no_futuro, horario_muito_antigo, sem_posicao ou longe_do_ponto"
         }
       },
       "type": "object"
@@ -2587,6 +3798,42 @@
       },
       "type": "object"
     },
+    "InstituicaoBuscaResponse": {
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/InstituicaoBuscaItem"
+          }
+        },
+        "total": {
+          "type": "integer",
+          "description": "Quantidade devolvida"
+        }
+      },
+      "type": "object"
+    },
+    "InstituicaoBuscaItem": {
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "UUID"
+        },
+        "nome": {
+          "type": "string",
+          "description": "Nome"
+        },
+        "sigla": {
+          "type": "string",
+          "description": "Sigla"
+        },
+        "uf": {
+          "type": "string",
+          "description": "UF"
+        }
+      },
+      "type": "object"
+    },
     "InstituicaoCreateRequest": {
       "required": [
         "endereco",
@@ -2644,10 +3891,10 @@
     "AlunoSelfSignupRequest": {
       "required": [
         "cpf",
+        "data_nascimento",
         "email",
         "endereco_casa",
         "instituicao_id",
-        "matricula",
         "nome",
         "password"
       ],
@@ -2674,27 +3921,27 @@
         },
         "matricula": {
           "type": "string",
-          "description": "Matrícula escolar"
+          "description": "Matrícula escolar (opcional)"
         },
         "instituicao_id": {
           "type": "string",
           "description": "UUID da instituição"
         },
-        "nome_pai": {
+        "data_nascimento": {
           "type": "string",
-          "description": "Nome do pai"
+          "description": "Data de nascimento (YYYY-MM-DD)"
         },
-        "cpf_pai": {
+        "nome_responsavel": {
           "type": "string",
-          "description": "CPF do pai"
+          "description": "Nome do responsável"
         },
-        "nome_mae": {
+        "cpf_responsavel": {
           "type": "string",
-          "description": "Nome da mãe"
+          "description": "CPF do responsável"
         },
-        "cpf_mae": {
+        "email_responsavel": {
           "type": "string",
-          "description": "CPF da mãe"
+          "description": "E-mail do responsável (obrigatório para menores)"
         },
         "endereco_casa": {
           "$ref": "#/definitions/EnderecoInput"
@@ -2753,6 +4000,18 @@
           "type": "string",
           "description": "Nome completo"
         },
+        "email": {
+          "type": "string",
+          "description": "E-mail"
+        },
+        "telefone": {
+          "type": "string",
+          "description": "Telefone"
+        },
+        "cpf": {
+          "type": "string",
+          "description": "CPF"
+        },
         "matricula": {
           "type": "string",
           "description": "Matrícula"
@@ -2761,14 +4020,98 @@
           "type": "string",
           "description": "Nome da escola"
         },
+        "instituicao_id": {
+          "type": "string",
+          "description": "UUID da instituição"
+        },
+        "instituicao_ids": {
+          "type": "array",
+          "description": "Todas as instituições (a primeira é a principal)",
+          "items": {
+            "type": "string"
+          }
+        },
         "status": {
           "type": "string",
-          "description": "Status (PENDING_SIGNUP, ACTIVE, DISABLED)"
+          "description": "Status (PENDING_SIGNUP, PENDING_APPROVAL, ACTIVE, DISABLED)"
         },
         "signup_completed_at": {
           "type": "string",
           "format": "date-time",
           "description": "Data de conclusão do cadastro"
+        },
+        "data_nascimento": {
+          "type": "string",
+          "description": "Data de nascimento"
+        },
+        "is_minor": {
+          "type": "boolean",
+          "description": "Menor de idade"
+        },
+        "email_responsavel": {
+          "type": "string",
+          "description": "E-mail do responsável"
+        },
+        "nome_responsavel": {
+          "type": "string",
+          "description": "Nome do responsável"
+        },
+        "cpf_responsavel": {
+          "type": "string",
+          "description": "CPF do responsável"
+        },
+        "guardian_consented_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Data/hora do consentimento do responsável"
+        },
+        "endereco": {
+          "description": "Endereço de moradia ou null",
+          "allOf": [
+            {
+              "$ref": "#/definitions/EnderecoMoradia"
+            }
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "EnderecoMoradia": {
+      "required": [
+        "bairro",
+        "cidade",
+        "estado",
+        "logradouro",
+        "numero"
+      ],
+      "properties": {
+        "logradouro": {
+          "type": "string",
+          "description": "Logradouro"
+        },
+        "numero": {
+          "type": "string",
+          "description": "Número"
+        },
+        "bairro": {
+          "type": "string",
+          "description": "Bairro"
+        },
+        "cidade": {
+          "type": "string",
+          "description": "Cidade"
+        },
+        "estado": {
+          "type": "string",
+          "description": "Estado (UF)"
+        },
+        "cep": {
+          "type": "string",
+          "description": "CEP"
+        },
+        "complemento": {
+          "type": "string",
+          "description": "Complemento"
         }
       },
       "type": "object"
@@ -2787,24 +4130,19 @@
           "type": "string",
           "description": "Matrícula escolar"
         },
-        "nome_pai": {
+        "nome_responsavel": {
           "type": "string",
-          "description": "Nome do pai"
+          "description": "Nome do responsável"
         },
-        "cpf_pai": {
+        "cpf_responsavel": {
           "type": "string",
-          "description": "CPF do pai"
-        },
-        "nome_mae": {
-          "type": "string",
-          "description": "Nome da mãe"
-        },
-        "cpf_mae": {
-          "type": "string",
-          "description": "CPF da mãe"
+          "description": "CPF do responsável"
         },
         "endereco_casa": {
           "$ref": "#/definitions/EnderecoInput"
+        },
+        "endereco": {
+          "$ref": "#/definitions/EnderecoMoradia"
         }
       },
       "type": "object"
@@ -2820,6 +4158,78 @@
         "total": {
           "type": "integer",
           "description": "Total de alunos"
+        }
+      },
+      "type": "object"
+    },
+    "GuardianConsentResponse": {
+      "properties": {
+        "nome": {
+          "type": "string",
+          "description": "Nome do menor"
+        },
+        "data_nascimento": {
+          "type": "string",
+          "description": "Data de nascimento"
+        },
+        "is_minor": {
+          "type": "boolean",
+          "description": "Menor de idade"
+        },
+        "guardian_consented_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Consentimento já registrado"
+        }
+      },
+      "type": "object"
+    },
+    "OcorrenciaInput": {
+      "required": [
+        "tipo"
+      ],
+      "properties": {
+        "tipo": {
+          "type": "string",
+          "description": "ATRASO | SUPERLOTACAO | COMPORTAMENTO | CANCELAMENTO | OUTRO",
+          "example": "ATRASO"
+        },
+        "descricao": {
+          "type": "string",
+          "description": "Descrição opcional do problema"
+        },
+        "viagem_id": {
+          "type": "string",
+          "description": "ID da viagem relacionada (opcional)"
+        }
+      },
+      "type": "object"
+    },
+    "OcorrenciaResponse": {
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "autor_id": {
+          "type": "string"
+        },
+        "autor_nome": {
+          "type": "string"
+        },
+        "viagem_id": {
+          "type": "string"
+        },
+        "tipo": {
+          "type": "string"
+        },
+        "descricao": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "created_at": {
+          "type": "string"
         }
       },
       "type": "object"
@@ -2883,6 +4293,420 @@
         "timestamp": {
           "type": "string",
           "description": "Horário exato do registro (ISO)"
+        }
+      },
+      "type": "object"
+    },
+    "FeedbackRequest": {
+      "required": [
+        "mensagem",
+        "tipo"
+      ],
+      "properties": {
+        "tipo": {
+          "type": "string",
+          "example": "BUG",
+          "enum": [
+            "BUG",
+            "SUGESTAO",
+            "DUVIDA"
+          ]
+        },
+        "mensagem": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 2000
+        },
+        "tela": {
+          "type": "string",
+          "description": "Tela onde o relato foi aberto",
+          "maxLength": 100
+        },
+        "versao_app": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "plataforma": {
+          "type": "string",
+          "example": "android",
+          "enum": [
+            "android",
+            "ios",
+            "web"
+          ]
+        },
+        "dispositivo": {
+          "type": "string",
+          "description": "Modelo do aparelho ou navegador",
+          "maxLength": 100
+        },
+        "versao_so": {
+          "type": "string",
+          "description": "Versão do sistema, ex.: Android 14",
+          "maxLength": 40
+        },
+        "tamanho_tela": {
+          "type": "string",
+          "description": "Largura x altura da janela, ex.: 390x844"
+        },
+        "captura": {
+          "type": "string",
+          "description": "Imagem da tela em JPEG base64, até 400 KB"
+        }
+      },
+      "type": "object"
+    },
+    "FeedbackResponse": {
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "ID do relato"
+        },
+        "message": {
+          "type": "string",
+          "example": "Feedback registrado"
+        }
+      },
+      "type": "object"
+    },
+    "TelemetriaLote": {
+      "required": [
+        "contexto",
+        "eventos"
+      ],
+      "properties": {
+        "contexto": {
+          "$ref": "#/definitions/TelemetriaContexto"
+        },
+        "eventos": {
+          "type": "array",
+          "description": "Até 50 por lote",
+          "items": {
+            "$ref": "#/definitions/TelemetriaEvento"
+          }
+        }
+      },
+      "type": "object"
+    },
+    "TelemetriaContexto": {
+      "required": [
+        "sessao_id"
+      ],
+      "properties": {
+        "sessao_id": {
+          "type": "string",
+          "description": "Identificador da sessão do app, gerado no aparelho"
+        },
+        "versao_app": {
+          "type": "string"
+        },
+        "plataforma": {
+          "type": "string",
+          "example": "android",
+          "enum": [
+            "android",
+            "ios",
+            "web"
+          ]
+        },
+        "dispositivo": {
+          "type": "string"
+        },
+        "versao_so": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "TelemetriaEvento": {
+      "required": [
+        "nome",
+        "tipo"
+      ],
+      "properties": {
+        "tipo": {
+          "type": "string",
+          "example": "tela",
+          "enum": [
+            "tela",
+            "acao",
+            "erro",
+            "api",
+            "gps",
+            "sessao",
+            "toque"
+          ]
+        },
+        "nome": {
+          "type": "string",
+          "description": "minúsculas, números e _ . : - /, até 80"
+        },
+        "props": {
+          "type": "object",
+          "description": "Chaves simples com número, texto curto ou booleano. Nunca dado pessoal."
+        },
+        "em": {
+          "type": "integer",
+          "description": "Hora do evento no aparelho, em milissegundos desde 1970"
+        }
+      },
+      "type": "object"
+    },
+    "TelemetriaResposta": {
+      "properties": {
+        "aceitos": {
+          "type": "integer"
+        },
+        "descartados": {
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "ConviteLoteRequest": {
+      "required": [
+        "convites"
+      ],
+      "properties": {
+        "convites": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ConviteItem"
+          }
+        }
+      },
+      "type": "object"
+    },
+    "ConviteItem": {
+      "required": [
+        "email",
+        "nome"
+      ],
+      "properties": {
+        "nome": {
+          "type": "string",
+          "description": "Nome do aluno"
+        },
+        "email": {
+          "type": "string",
+          "description": "E-mail do aluno"
+        },
+        "telefone": {
+          "type": "string",
+          "description": "Telefone com DDD"
+        },
+        "instituicao_id": {
+          "type": "string",
+          "description": "Instituição (UUID)"
+        },
+        "rota_id": {
+          "type": "string",
+          "description": "Rota em que o aluno será inscrito (UUID)"
+        }
+      },
+      "type": "object"
+    },
+    "ConviteListResponse": {
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ConviteResponse"
+          }
+        },
+        "total": {
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "ConviteResponse": {
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "nome": {
+          "type": "string"
+        },
+        "email": {
+          "type": "string"
+        },
+        "telefone": {
+          "type": "string"
+        },
+        "instituicao_id": {
+          "type": "string"
+        },
+        "rota_id": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "description": "PENDENTE, ENVIADO, ACEITO, CANCELADO, EXPIRADO"
+        },
+        "expira_em": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "enviado_em": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "aceito_em": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "type": "object"
+    },
+    "ConviteLoteResponse": {
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ConviteLoteLinha"
+          }
+        }
+      },
+      "type": "object"
+    },
+    "ConviteLoteLinha": {
+      "properties": {
+        "linha": {
+          "type": "integer",
+          "description": "Posição da linha no lote, a partir de 1"
+        },
+        "email": {
+          "type": "string"
+        },
+        "resultado": {
+          "type": "string",
+          "description": "CRIADO, RENOVADO, PULADO ou INVALIDO"
+        },
+        "motivo": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string",
+          "description": "UUID do convite, quando existe"
+        }
+      },
+      "type": "object"
+    },
+    "ConviteValidarPinRequest": {
+      "required": [
+        "pin"
+      ],
+      "properties": {
+        "pin": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "ConviteAceiteRequest": {
+      "required": [
+        "aceite_termos",
+        "cpf",
+        "data_nascimento",
+        "endereco",
+        "pin",
+        "senha"
+      ],
+      "properties": {
+        "pin": {
+          "type": "string"
+        },
+        "senha": {
+          "type": "string"
+        },
+        "cpf": {
+          "type": "string"
+        },
+        "data_nascimento": {
+          "type": "string",
+          "description": "YYYY-MM-DD"
+        },
+        "aceite_termos": {
+          "type": "boolean"
+        },
+        "endereco": {
+          "$ref": "#/definitions/ConviteEnderecoMoradia"
+        },
+        "telefone": {
+          "type": "string"
+        },
+        "nome_responsavel": {
+          "type": "string",
+          "description": "Obrigatório para menor de 18 anos"
+        },
+        "cpf_responsavel": {
+          "type": "string"
+        },
+        "email_responsavel": {
+          "type": "string",
+          "description": "Obrigatório para menor de 18 anos"
+        }
+      },
+      "type": "object"
+    },
+    "ConviteEnderecoMoradia": {
+      "required": [
+        "bairro",
+        "cidade",
+        "estado",
+        "logradouro",
+        "numero"
+      ],
+      "properties": {
+        "logradouro": {
+          "type": "string"
+        },
+        "numero": {
+          "type": "string"
+        },
+        "bairro": {
+          "type": "string"
+        },
+        "cidade": {
+          "type": "string"
+        },
+        "estado": {
+          "type": "string",
+          "description": "UF com 2 letras"
+        },
+        "cep": {
+          "type": "string"
+        },
+        "complemento": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "CepResponse": {
+      "properties": {
+        "cep": {
+          "type": "string",
+          "description": "CEP só com dígitos",
+          "example": "58429900"
+        },
+        "logradouro": {
+          "type": "string",
+          "description": "Rua (vazio se o CEP não tiver)"
+        },
+        "bairro": {
+          "type": "string",
+          "description": "Bairro (vazio se o CEP não tiver)"
+        },
+        "cidade": {
+          "type": "string",
+          "description": "Cidade"
+        },
+        "estado": {
+          "type": "string",
+          "description": "UF",
+          "example": "PB"
         }
       },
       "type": "object"
