@@ -1,9 +1,11 @@
 # Pre-commit hooks for code quality
-# Install: pre-commit install  (sets up both the pre-commit and commit-msg hooks)
+# Install: pre-commit install  (sets up the pre-commit, commit-msg and pre-push hooks)
+# Fast checks run at commit; pytest runs once at push (and in CI).
 # Run manually: pre-commit run --all-files
+# Run manually (pre-push only): pre-commit run --hook-stage pre-push --all-files
 # Run manually (commit-msg only): pre-commit run --hook-stage commit-msg --commit-msg-filename <file>
 
-default_install_hook_types: [pre-commit, commit-msg]
+default_install_hook_types: [pre-commit, commit-msg, pre-push]
 
 repos:
   - repo: https://github.com/compilerla/conventional-pre-commit
@@ -61,7 +63,7 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
-        stages: [pre-commit]
+        stages: [pre-push]
 
   # Barreira contra segredo no GitHub: os repositórios são públicos. O mesmo bloqueio roda no CI
   # (.github/workflows/segredos.yml), para valer também quando o hook local é pulado.
