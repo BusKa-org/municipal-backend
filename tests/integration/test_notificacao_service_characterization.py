@@ -19,6 +19,7 @@ from buska_core.exceptions import (
 )
 from sqlalchemy.exc import DataError
 
+from app import create_app
 from app.models.enum import StatusViagem
 from app.models.notificacao import Notificacao
 from app.models.rota import RotaAluno
@@ -666,8 +667,10 @@ def test_falha_do_push_nao_impede_a_notificacao_interna(_db, aluno, push, monkey
     assert _titulos_de(aluno.user.id) == ["Sobrevive"]
 
 
-def test_push_de_dados_usa_o_ttl_do_settings(app):
-    assert app.extensions["push_sender"].data_ttl == timedelta(seconds=30)
+def test_push_de_dados_usa_o_ttl_do_settings(monkeypatch):
+    # Valor fora do padrão (30): prova que o create_app repassa o settings ao sender.
+    monkeypatch.setenv("PUSH_DATA_TTL_SECONDS", "45")
+    assert create_app().extensions["push_sender"].data_ttl == timedelta(seconds=45)
 
 
 def test_viagem_finalizada_nao_e_condicao_para_notificar_inicio(
