@@ -7,6 +7,7 @@ from flask_restx import Namespace, Resource
 from app.api.contracts import aluno_contract, user_contract
 from app.api.helpers import list_envelope
 from app.core.sessao_cookie import pede_cookie, resposta_com_cookie
+from app.extensions import limite_sensivel
 from app.schemas.aluno_schema import AlunoProvisionAccountRequestSchema
 from app.schemas.user_schema import (
     ChangePasswordRequestSchema,
@@ -171,12 +172,13 @@ class UserChangePassword(Resource):
         responses={
             200: "Password changed successfully",
             400: "Validation error",
-            429: "Troca travada por 15 minutos depois de 5 erros da senha atual",
+            429: "Rate limit, ou troca travada por 15 minutos depois de 5 erros da senha atual",
         },
     )
     @api.expect(models["change_password_request"])
     @api.response(200, "Password changed successfully", models["change_password_response"])
     @jwt_required()
+    @limite_sensivel
     def post(self) -> tuple[dict[str, Any], int] | Response:
         """Altera a senha do usuário logado (Requer senha atual)."""
         current_user_id = get_jwt_identity()

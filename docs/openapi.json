@@ -73,18 +73,6 @@
       }
     },
     "/v1/alunos/me": {
-      "delete": {
-        "responses": {
-          "200": {
-            "description": "Success"
-          }
-        },
-        "summary": "Aluno exclui sua conta",
-        "operationId": "aluno_delete",
-        "tags": [
-          "alunos"
-        ]
-      },
       "get": {
         "responses": {
           "200": {
@@ -96,6 +84,18 @@
         },
         "summary": "Aluno lê seu próprio perfil (inclui o endereço de moradia)",
         "operationId": "aluno_get_profile",
+        "tags": [
+          "alunos"
+        ]
+      },
+      "delete": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "Aluno exclui sua conta",
+        "operationId": "aluno_delete",
         "tags": [
           "alunos"
         ]
@@ -209,6 +209,9 @@
           },
           "400": {
             "description": "Invalid email format"
+          },
+          "429": {
+            "description": "Too many requests - rate limited"
           }
         },
         "summary": "Request password recovery",
@@ -289,6 +292,9 @@
           },
           "400": {
             "description": "Token inválido ou expirado, senhas diferentes ou senha fraca"
+          },
+          "429": {
+            "description": "Too many requests - rate limited"
           }
         },
         "summary": "Reset password with the token from the e-mail link (sent by the frontend)",
@@ -756,17 +762,6 @@
           "type": "string"
         }
       ],
-      "delete": {
-        "responses": {
-          "200": {
-            "description": "Success"
-          }
-        },
-        "operationId": "delete_instituicao",
-        "tags": [
-          "instituicoes"
-        ]
-      },
       "get": {
         "responses": {
           "200": {
@@ -780,21 +775,20 @@
         "tags": [
           "instituicoes"
         ]
-      }
-    },
-    "/v1/notificacoes/": {
+      },
       "delete": {
         "responses": {
           "200": {
             "description": "Success"
           }
         },
-        "summary": "Exclui todas as notificações do usuário logado",
-        "operationId": "excluir_minhas_notificacoes",
+        "operationId": "delete_instituicao",
         "tags": [
-          "notificacoes"
+          "instituicoes"
         ]
-      },
+      }
+    },
+    "/v1/notificacoes/": {
       "get": {
         "responses": {
           "200": {
@@ -803,6 +797,18 @@
         },
         "summary": "Lista as notificações do usuário logado",
         "operationId": "listar_minhas_notificacoes",
+        "tags": [
+          "notificacoes"
+        ]
+      },
+      "delete": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "summary": "Exclui todas as notificações do usuário logado",
+        "operationId": "excluir_minhas_notificacoes",
         "tags": [
           "notificacoes"
         ]
@@ -1014,14 +1020,17 @@
           "type": "string"
         }
       ],
-      "delete": {
+      "get": {
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Success",
+            "schema": {
+              "$ref": "#/definitions/OnibusResponse"
+            }
           }
         },
-        "summary": "Remove um ônibus",
-        "operationId": "delete_onibus",
+        "summary": "Detalhes de um ônibus",
+        "operationId": "get_onibus",
         "tags": [
           "onibus"
         ]
@@ -1051,17 +1060,14 @@
           "onibus"
         ]
       },
-      "get": {
+      "delete": {
         "responses": {
           "200": {
-            "description": "Success",
-            "schema": {
-              "$ref": "#/definitions/OnibusResponse"
-            }
+            "description": "Success"
           }
         },
-        "summary": "Detalhes de um ônibus",
-        "operationId": "get_onibus",
+        "summary": "Remove um ônibus",
+        "operationId": "delete_onibus",
         "tags": [
           "onibus"
         ]
@@ -1116,17 +1122,6 @@
           "type": "string"
         }
       ],
-      "delete": {
-        "responses": {
-          "200": {
-            "description": "Success"
-          }
-        },
-        "operationId": "delete_ponto",
-        "tags": [
-          "pontos"
-        ]
-      },
       "get": {
         "responses": {
           "200": {
@@ -1137,6 +1132,17 @@
           }
         },
         "operationId": "get_ponto",
+        "tags": [
+          "pontos"
+        ]
+      },
+      "delete": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "operationId": "delete_ponto",
         "tags": [
           "pontos"
         ]
@@ -1257,17 +1263,6 @@
           "type": "string"
         }
       ],
-      "delete": {
-        "responses": {
-          "200": {
-            "description": "Success"
-          }
-        },
-        "operationId": "delete_rota",
-        "tags": [
-          "rotas"
-        ]
-      },
       "get": {
         "responses": {
           "200": {
@@ -1278,6 +1273,17 @@
           }
         },
         "operationId": "get_rota",
+        "tags": [
+          "rotas"
+        ]
+      },
+      "delete": {
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        },
+        "operationId": "delete_rota",
         "tags": [
           "rotas"
         ]
@@ -1441,20 +1447,6 @@
           "type": "string"
         }
       ],
-      "delete": {
-        "responses": {
-          "200": {
-            "description": "Success",
-            "schema": {
-              "$ref": "#/definitions/RotaMeuPontoEmbarqueResponse"
-            }
-          }
-        },
-        "operationId": "delete_meu_ponto_embarque",
-        "tags": [
-          "rotas"
-        ]
-      },
       "get": {
         "responses": {
           "200": {
@@ -1465,6 +1457,20 @@
           }
         },
         "operationId": "get_meu_ponto_embarque",
+        "tags": [
+          "rotas"
+        ]
+      },
+      "delete": {
+        "responses": {
+          "200": {
+            "description": "Success",
+            "schema": {
+              "$ref": "#/definitions/RotaMeuPontoEmbarqueResponse"
+            }
+          }
+        },
+        "operationId": "delete_meu_ponto_embarque",
         "tags": [
           "rotas"
         ]
@@ -1689,7 +1695,7 @@
             "description": "Validation error"
           },
           "429": {
-            "description": "Troca travada por 15 minutos depois de 5 erros da senha atual"
+            "description": "Rate limit, ou troca travada por 15 minutos depois de 5 erros da senha atual"
           }
         },
         "summary": "Altera a senha do usuário logado (Requer senha atual)",
@@ -4718,6 +4724,7 @@
     },
     "MaskError": {
       "description": "When any error occurs on mask"
-    }
+    },
+    "RateLimitExceeded": {}
   }
 }

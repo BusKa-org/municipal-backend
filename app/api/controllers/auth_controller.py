@@ -6,6 +6,7 @@ from flask_restx import Namespace, Resource
 
 from app.api.contracts import auth_contract
 from app.core.sessao_cookie import pede_cookie, resposta_com_cookie
+from app.extensions import limite_auth_por_email, limite_sensivel_por_email_ou_token
 from app.schemas.auth_schema import (
     ForgotPasswordRequestSchema,
     LoginRequestSchema,
@@ -38,6 +39,7 @@ class AuthLogin(Resource):
     )
     @api.expect(models["login_request"])
     @api.response(200, "Success", models["token_response"])
+    @limite_auth_por_email
     def post(self) -> tuple[dict[str, Any], int] | Response:
         """
         Authenticate user and get JWT token.
@@ -72,9 +74,11 @@ class AuthForgotPassword(Resource):
         responses={
             200: "If request accepted (email sent if user exists)",
             400: "Invalid email format",
+            429: "Too many requests - rate limited",
         },
     )
     @api.expect(models["forgot_password_request"])
+    @limite_auth_por_email
     def post(self) -> tuple[dict[str, Any], int]:
         """Request password recovery. Sends email with reset link if the user exists."""
         data = request.get_json(silent=True) or {}
@@ -93,9 +97,11 @@ class AuthResetPassword(Resource):
         responses={
             200: "Senha redefinida",
             400: "Token inválido ou expirado, senhas diferentes ou senha fraca",
+            429: "Too many requests - rate limited",
         },
     )
     @api.expect(models["reset_password_request"])
+    @limite_sensivel_por_email_ou_token
     def post(self) -> tuple[dict[str, Any], int]:
         """Reset password with the token from the e-mail link (sent by the frontend)."""
         data = request.get_json(silent=True) or {}
