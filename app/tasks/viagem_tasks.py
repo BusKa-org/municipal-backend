@@ -46,13 +46,12 @@ def realizar_auto_checkin(viagem_id: str, aluno_id: str, tentativa: int) -> None
 
             if distancia <= DISTANCIA_EMBARQUE:
                 conf.embarcou = True
-                db.session.commit()
-
                 NotificacaoService._criar_notificacao_interna(
                     usuario_id=aluno_id,
                     titulo="✅ Embarque Confirmado!",
                     mensagem="Detectamos você no ônibus. Boa viagem!",
                 )
+                db.session.commit()
                 return
 
         if tentativa < 3:
