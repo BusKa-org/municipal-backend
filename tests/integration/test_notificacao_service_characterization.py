@@ -600,10 +600,11 @@ def test_viagem_iniciada_engole_a_falha_e_nao_propaga(
     """
     _confirmacao(_db, viagem_futura_iniciada_com_motorista.id, aluno.user.id, True)
 
-    def falha_generica():
+    def falha_generica(*args, **kwargs):
         raise RuntimeError("boom do driver")
 
-    monkeypatch.setattr(notificacao_service.db.session, "commit", falha_generica)
+    # A função não faz mais commit (só savepoint): a falha tem de vir de dentro dela.
+    monkeypatch.setattr(NotificacaoService, "_criar_notificacao_interna", falha_generica)
 
     assert (
         NotificacaoService.notificar_alunos_viagem_iniciada(
