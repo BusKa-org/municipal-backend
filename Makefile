@@ -53,7 +53,7 @@ dev: run  # Alias for run
 
 install-dev:
 	uv sync --extra dev
-	uv run pre-commit install
+	uv run pre-commit install  # also installs commit-msg and pre-push (see default_install_hook_types)
 
 # ==========================================
 # Database
@@ -214,7 +214,7 @@ help:
 	@echo "Development:"
 	@echo "  run / dev       Start the development server"
 	@echo "  install         Install production dependencies"
-	@echo "  install-dev     Install dev dependencies + pre-commit hooks"
+	@echo "  install-dev     Install dev dependencies + pre-commit, commit-msg and pre-push hooks"
 	@echo ""
 	@echo "Database:"
 	@echo "  db-up           Start database container"

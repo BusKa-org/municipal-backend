@@ -20,16 +20,17 @@ make install         # install dependencies (uv)
 make run              # run the dev server, port 5000 (also brings up the db container)
 make db-create        # create the db + apply Alembic migrations
 make seed             # populate it with seed data (seed.py)
-uv run pytest -m "not e2e" -q   # unit + integration tests (what pre-commit runs)
+uv run pytest -m "not e2e" -q   # unit + integration tests (what the pre-push hook runs)
 uv run pytest -m e2e            # e2e tests, needs the full stack up
-pre-commit run --all-files      # lint + format + test, same as CI
+pre-commit run --all-files      # lint + format (commit stage)
+pre-commit run --hook-stage pre-push --all-files  # pytest (push stage)
 ```
 
 Run `make help` for the full target list — the Makefile has grown past what's
 listed above (migrations, docker targets, etc.).
 
 Integration and e2e tests need Postgres/PostGIS reachable (`make db-up`, or
-`make run` if already configured). If `pytest` fails in pre-commit with a
+`make run` if already configured). If `pytest` fails in the pre-push hook with a
 connection error, that is almost always a missing local database, not a code
 problem.
 
@@ -43,7 +44,8 @@ Full local setup options: [`README.md`](README.md).
   and by `commitlint`/`action-semantic-pull-request` in CI. A commit that
   violates this will be rejected before it reaches GitHub.
 - **Pre-commit runs on every commit**: `black`, `ruff --fix`, `mypy`
-  (excludes `migrations/` and `tests/`), and `pytest -m "not e2e"`. Don't
+  (excludes `migrations/` and `tests/`). `pytest -m "not e2e"` runs once at
+  `git push` (pre-push hook; `pre-commit install` installs both). Don't
   disable or skip a hook to get a commit through; fix what it flagged.
 - **Service layer owns business logic and authorization checks.** Controllers
   parse/validate/serialize only; models are data structure only. See
@@ -69,7 +71,8 @@ stays tool-agnostic on purpose so any agent reads the same source of truth.
 
 ## Before opening a PR
 
-- [ ] `pre-commit run --all-files` passes
+- [ ] `pre-commit run --all-files` and
+      `pre-commit run --hook-stage pre-push --all-files` pass
 - [ ] Commit message(s) and PR title are Conventional Commits
 - [ ] New/changed endpoints reflected in `docs/api_contracts.md` or
       `docs/endpoints/` if applicable
