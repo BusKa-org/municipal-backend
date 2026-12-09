@@ -17,6 +17,7 @@ from buska_core.error_handlers import (
 from buska_core.exceptions import AppError
 from buska_core.firebase import init_firebase
 from buska_core.logging import setup_logging, setup_request_id_middleware
+from buska_core.push import FcmPushSender
 from buska_core.routing import OsrmClient
 from buska_core.scheduler import init_scheduler
 from buska_core.security import check_production_security, setup_security_headers
@@ -62,6 +63,7 @@ def create_app() -> Flask:
     # A ordem das chamadas abaixo é a mesma da versão anterior desta função e
     # não deve ser alterada: o registro dos namespaces define o app.url_map.
     init_firebase(settings)
+    app.extensions["push_sender"] = FcmPushSender(settings.PUSH_DATA_TTL_SECONDS)
     # O app manda o token no cabeçalho Authorization; o site recebe o mesmo token em
     # cookie httpOnly, com CSRF duplo e SameSite Strict.
     configure_base(app, settings, jwt_cookies=True)
