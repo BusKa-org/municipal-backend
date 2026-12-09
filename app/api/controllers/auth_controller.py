@@ -1,6 +1,6 @@
 from typing import Any
 
-from flask import Response, jsonify, make_response, request
+from flask import Response, current_app, jsonify, make_response, request
 from flask_jwt_extended import unset_jwt_cookies
 from flask_restx import Namespace, Resource
 
@@ -83,8 +83,9 @@ class AuthForgotPassword(Resource):
         """Request password recovery. Sends email with reset link if the user exists."""
         data = request.get_json(silent=True) or {}
         payload = forgot_password_request_schema.load(data)
-
-        auth_service.request_password_reset(payload["email"])
+        # URL pública configurada: request.url_root vira http:// atrás do nginx sem ProxyFix.
+        base_url = (current_app.config.get("FRONTEND_URL") or request.url_root).rstrip("/")
+        auth_service.request_password_reset(payload["email"], base_url)
         return {
             "message": "Se o e-mail estiver cadastrado, você receberá um link para redefinir a senha."
         }, 200

@@ -4,20 +4,21 @@ import logging
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import and_, func, or_
-from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import contains_eager, joinedload, selectinload
-
-from app.core.authz import exigir_motorista_e_onibus_da_prefeitura
-from app.core.exceptions import (
+from buska_core.exceptions import (
     AppError,
     ConflictError,
     ForbiddenError,
     NotFoundError,
     ValidationError,
 )
-from app.core.transaction import transactional
-from app.extensions import scheduler
+from buska_core.geo import haversine_distance_meters
+from buska_core.transaction import transactional
+from sqlalchemy import and_, func, or_
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import contains_eager, joinedload, selectinload
+
+from app.core.authz import exigir_motorista_e_onibus_da_prefeitura
+from app.extensions import audit_logger, scheduler
 from app.models.base import db
 from app.models.enum import DiaDaSemana, SentidoViagem, StatusViagem, UserRole
 from app.models.geo import Instituicao, Ponto
@@ -35,8 +36,6 @@ from app.models.viagem import AlunosConfirmados, TelemetriaViagem, Viagem, Viage
 from app.services.notificacao_service import NotificacaoService
 from app.tasks.expiracao_tasks import MOTIVO_NAO_REALIZADA
 from app.tasks.viagem_tasks import realizar_auto_checkin
-from app.utils import audit_logger
-from app.utils.geo_utils import calcular_distancia_metros
 
 logger = logging.getLogger(__name__)
 
@@ -386,7 +385,7 @@ def confirmar_presenca_aluno(
 
     confirmacao: bool = data["confirmacao"]
 
-    with transactional():
+    with transactional(db.session):
         # Trava a viagem: o toque duplo do aluno espera o primeiro terminar, em vez de criar o
         # registro duas vezes e virar 409.
         viagem = db.session.get(Viagem, viagem_id, with_for_update=True, populate_existing=True)
@@ -593,7 +592,7 @@ def gerar_viagem(user_id: str, data_input: dict) -> Viagem:
             f"Viagem já gerada para este dia/horário: {data_viagem} {horario_selecionado.horario_saida.strftime('%H:%M')}"
         )
 
-    with transactional():
+    with transactional(db.session):
         nova_viagem = Viagem(
             data=data_viagem,
             horario_rota_id=horario_selecionado.id,
@@ -623,7 +622,7 @@ def gerar_viagens_em_lote(user_id: str, data_viagem: date) -> dict[str, Any]:
         "detalhes": [],
     }
 
-    with transactional():
+    with transactional(db.session):
         for rota in rotas:
             criadas = _criar_viagens_da_rota_no_dia(rota, data_viagem)
             relatorio["viagens_criadas"] += len(criadas)
@@ -686,7 +685,7 @@ def gerar_viagens_da_rota(rota_id: Any, dias_futuros: int = 14) -> int:
 
     hoje = date.today()
     total = 0
-    with transactional():
+    with transactional(db.session):
         for i in range(dias_futuros):
             total += len(_criar_viagens_da_rota_no_dia(rota, hoje + timedelta(days=i)))
     return total
@@ -761,7 +760,7 @@ def calcular_km_percorrido(viagem_id: Any) -> float:
     for i in range(len(rastros) - 1):
         p1 = rastros[i]
         p2 = rastros[i + 1]
-        distancia_metros += calcular_distancia_metros(
+        distancia_metros += haversine_distance_meters(
             float(p1.latitude), float(p1.longitude), float(p2.latitude), float(p2.longitude)
         )
     return round(distancia_metros / 1000.0, 2)
@@ -787,7 +786,7 @@ def controlar_viagem(user_id: str, viagem_id: str, data: dict[str, Any]) -> Viag
 
     acao = data.get("acao")
 
-    with transactional():
+    with transactional(db.session):
         if acao == "INICIAR":
             # O ônibus pode ser consertado a tempo: iniciar a viagem cancelada de hoje desfaz o
             # cancelamento. Cancelada de outro dia continua recusada.
@@ -892,7 +891,7 @@ def adicionar_ponto_na_viagem(user_id: str, viagem_id: str, data: dict[str, Any]
     if viagem.status != StatusViagem.EM_ANDAMENTO:
         raise ValidationError("A viagem precisa estar em andamento para receber novos pontos")
 
-    with transactional():
+    with transactional(db.session):
         if "ponto_id" in data:
             ponto = db.session.get(Ponto, data["ponto_id"])
             if ponto is None or ponto.prefeitura_id != user.prefeitura_id:
@@ -961,7 +960,7 @@ def _motivo_de_rejeicao_da_chegada(
     if evento["origem"] == "auto":
         if "latitude" not in evento or "longitude" not in evento:
             return "sem_posicao"
-        distancia = calcular_distancia_metros(
+        distancia = haversine_distance_meters(
             float(evento["latitude"]),
             float(evento["longitude"]),
             float(parada.ponto.latitude),
@@ -1001,7 +1000,7 @@ def registrar_chegadas(user_id: str, viagem_id: str, eventos: list[dict[str, Any
     rejeitados: list[dict[str, str]] = []
     novas: list[tuple[ViagemPonto, datetime]] = []
 
-    with transactional():
+    with transactional(db.session):
         for evento in eventos:
             if evento["detectado_em"].tzinfo is None:
                 evento["detectado_em"] = evento["detectado_em"].replace(tzinfo=UTC)
@@ -1082,7 +1081,7 @@ def cancelar_viagem(user_id: str, viagem_id: str, motivo: str | None = None) -> 
     if viagem.status in (StatusViagem.FINALIZADA, StatusViagem.CANCELADA):
         raise ValidationError(f"Não é possível cancelar uma viagem com status {viagem.status.name}")
 
-    with transactional():
+    with transactional(db.session):
         viagem.status = StatusViagem.CANCELADA
         viagem.motivo_cancelamento = motivo or None
 
@@ -1199,7 +1198,7 @@ def atualizar_localizacao(user_id: str, viagem_id: str, data: dict) -> dict:
     proximo_ponto = proximos_pontos[0]
     ponto_geo = proximo_ponto.ponto
 
-    distancia_metros = calcular_distancia_metros(
+    distancia_metros = haversine_distance_meters(
         float(data["latitude"]),
         float(data["longitude"]),
         float(ponto_geo.latitude),

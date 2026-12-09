@@ -3,9 +3,11 @@
 import logging
 from typing import Any
 
+from buska_core.exceptions import ForbiddenError, NotFoundError, ValidationError
+from buska_core.transaction import transactional
+
 from app.core.authz import get_gestor_or_403
-from app.core.exceptions import ForbiddenError, NotFoundError, ValidationError
-from app.core.transaction import transactional
+from app.extensions import audit_logger
 from app.models.base import db
 from app.models.enum import StatusOcorrencia, TipoOcorrencia, UserRole
 from app.models.ocorrencia import Ocorrencia
@@ -13,7 +15,6 @@ from app.models.rota import RotaAluno
 from app.models.user import Gestor, User
 from app.models.viagem import Viagem
 from app.services.notificacao_service import NotificacaoService
-from app.utils import audit_logger
 
 logger = logging.getLogger(__name__)
 
@@ -69,7 +70,7 @@ class OcorrenciaService:
             if not viagem or not _viagem_do_autor(user, viagem):
                 raise NotFoundError("Viagem não encontrada.")
 
-        with transactional():
+        with transactional(db.session):
             ocorrencia = Ocorrencia(
                 autor_id=user_id,
                 viagem_id=viagem_id,
@@ -143,7 +144,7 @@ class OcorrenciaService:
         if ocorrencia.status == StatusOcorrencia.RESOLVIDA:
             raise ValidationError("Ocorrência já foi resolvida.")
 
-        with transactional():
+        with transactional(db.session):
             ocorrencia.status = StatusOcorrencia.RESOLVIDA
 
         return ocorrencia

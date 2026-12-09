@@ -2,10 +2,10 @@ from datetime import date, time as hora, timedelta
 from unittest.mock import patch
 
 import pytest
+from buska_core.exceptions import ValidationError
 from sqlalchemy import event
 from sqlalchemy.exc import IntegrityError
 
-from app.core.exceptions import ValidationError
 from app.models.base import db
 from app.models.enum import StatusViagem
 from app.models.viagem import Viagem

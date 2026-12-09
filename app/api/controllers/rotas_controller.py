@@ -1,11 +1,11 @@
 from typing import Any
 
+from buska_core.responses import list_envelope
 from flask import request
 from flask_jwt_extended import get_jwt_identity, jwt_required
 from flask_restx import Namespace, Resource
 
 from app.api.contracts import ponto_contract, rota_contract
-from app.api.helpers import list_envelope
 from app.schemas.horario_schema import (
     HorarioCreateRequestSchema,
     HorarioListResponseSchema,

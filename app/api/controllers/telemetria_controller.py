@@ -1,11 +1,11 @@
 from typing import Any
 
+from buska_core.exceptions import ValidationError
 from flask import request
 from flask_jwt_extended import get_jwt_identity, jwt_required
 from flask_restx import Namespace, Resource
 
 from app.api.contracts import telemetria_contract
-from app.core.exceptions import ValidationError
 from app.services import telemetria_service
 
 api = Namespace("telemetria", description="Eventos de uso do app, sem dado pessoal")

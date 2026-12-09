@@ -42,11 +42,13 @@ def _token_reset(_db, user_id):
     from app.models.password_reset import PasswordResetToken
 
     registro = PasswordResetToken(
-        user_id=user_id, token="tok-pagina", expires_at=datetime.now(UTC) + timedelta(hours=1)
+        user_id=user_id,
+        token_hash=PasswordResetToken.hash_token("tok-pagina"),
+        expires_at=datetime.now(UTC) + timedelta(hours=1),
     )
     _db.session.add(registro)
     _db.session.commit()
-    return registro.token
+    return "tok-pagina"
 
 
 @pytest.mark.integration
@@ -101,3 +103,12 @@ def test_reset_password_token_invalido_mantem_mensagem_de_link(client):
     )
     assert r.status_code == 400, r.get_data(as_text=True)
     assert r.get_json()["error"]["message"] == "Link inválido ou expirado"
+
+
+@pytest.mark.integration
+def test_login_ignora_espacos_nas_pontas_da_senha(client, gestor):
+    """Os hashes gravados são da senha sem espaços nas pontas: o login também tira os espaços."""
+    r = client.post(
+        "/v1/auth/login", json={"email": gestor.user.email, "password": " StrongPass123! "}
+    )
+    assert r.status_code == 200, r.get_data(as_text=True)

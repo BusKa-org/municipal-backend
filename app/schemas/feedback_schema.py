@@ -1,9 +1,8 @@
 import base64
 import binascii
 
+from buska_core.schemas import BaseSchema
 from marshmallow import ValidationError, fields, validate, validates
-
-from app.schemas.common import BaseSchema
 
 CAPTURA_MAX_BYTES = 400 * 1024
 JPEG_ASSINATURA = b"\xff\xd8\xff"

@@ -52,11 +52,17 @@ Full local setup options: [`README.md`](README.md).
 - **Service layer owns business logic and authorization checks.** Controllers
   parse/validate/serialize only; models are data structure only. See
   "Architecture Pattern" in [`docs/architecture.md`](docs/architecture.md).
-- **Raise typed exceptions from `app/core/exceptions.py`**
+- **Raise typed exceptions from `buska_core.exceptions`**
   (`NotFoundError`, `ValidationError`, `ForbiddenError`, `UnauthorizedError`,
-  `ConflictError`), not raw `Exception` or a bare error dict — the handlers
-  registered in `app/core/error_handlers.py` map these to the right HTTP
-  status; anything else falls through to a generic 500.
+  `ConflictError`, `RateLimitError`), not raw `Exception` or a bare error
+  dict — the handlers registered by `buska_core.error_handlers` map these to
+  the right HTTP status; anything else falls through to a generic 500.
+- **Shared plumbing comes from [buska-core](https://github.com/BusKa-org/buska-core)**
+  (pinned in `.buska-core-version`, wheel fetched into `vendor/` by
+  `make fetch-buska-core`): exceptions, `transactional(db.session)`,
+  validation, geo, e-mail, logging, security headers, app bootstrap,
+  scheduler wiring, auth mechanics, OSRM routing, model mixins and the pytest plugin.
+  Keep only municipal-specific code here; generic fixes go to buska-core.
 
 ## Where to look for more
 

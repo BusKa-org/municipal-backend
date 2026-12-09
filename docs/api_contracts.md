@@ -15,12 +15,12 @@ Counting key depends on the route:
   would block whole classes and let one person lock everyone out. The key is
   the `email` from the JSON body, trimmed and lowercased. A body without a
   valid e-mail (missing, not a string, no `@`, over 254 chars, not JSON)
-  counts in one shared `sem-email` bucket; those requests fail validation
+  counts in one shared `no-email` bucket; those requests fail validation
   anyway. Known trade-off: anyone can use up a victim's e-mail bucket and block
   that one user's login for up to a minute.
 - `POST /v1/auth/reset-password`: the JSON body's `email` if it has one,
   otherwise the JSON body's `token` (never the query string or a form). No
-  token: one shared `sem-token` bucket.
+  token: one shared `no-token` bucket.
 - `GET`/`POST /v1/alunos/guardian-consent/<token>`: the token in the URL.
 - Every other route (`change-password`, real-time GPS and the default limit):
   the JWT identity when the request has a valid token, otherwise the connection
@@ -29,7 +29,7 @@ Counting key depends on the route:
   so add `ProxyFix` before putting one in front.
 
 E-mails, tokens and IPs only enter the counter keys as an HMAC-SHA256 keyed
-with `JWT_SECRET_KEY` (LGPD: no personal data in clear text in the storage).
+with `RATELIMIT_KEY_SECRET`, or `JWT_SECRET_KEY` when unset (LGPD: no personal data in clear text in the storage).
 
 Each route and each HTTP method counts on its own (`GET` and `POST` on the
 same path have separate counters). CORS preflight (`OPTIONS`) is never
@@ -43,9 +43,10 @@ counted, and CORS exposes `Retry-After` and `X-RateLimit-*` to the browser.
 | `RATELIMIT_DEFAULT` | `2000 per hour` | every other route |
 | (none) | | `/health`, `/ready` (probes are never limited) |
 
-Other settings: `RATELIMIT_ENABLED` (default `true`; the test suite and
-`docker-compose.loadtest.yml` turn it off) and `RATELIMIT_STORAGE_URI`
-(default `memory://`).
+Other settings: `RATELIMIT_ENABLED` (default `true`; accepts `1`/`true`/`yes`/`on`;
+the test suite and `docker-compose.loadtest.yml` turn it off), `RATELIMIT_STORAGE_URI`
+(default `memory://`) and `RATELIMIT_KEY_SECRET` (HMAC key for e-mail/token/IP in
+counter keys; defaults to `JWT_SECRET_KEY`).
 
 Storage: production has no Redis yet, so it runs on `memory://`: each gunicorn
 worker keeps its own counters and the real limit is up to N times the setting

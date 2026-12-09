@@ -32,6 +32,8 @@
         cd {{ project_dir }}
         source {{ venv_path }}/bin/activate
         pip install --upgrade pip
+        make fetch-buska-core
+        pip install vendor/*.whl
         pip install -e .
       args:
         executable: /bin/bash

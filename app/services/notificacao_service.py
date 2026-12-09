@@ -1,79 +1,41 @@
 """Notification service - management notifications for users."""
 
 import logging
-from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from firebase_admin import messaging
+from buska_core.exceptions import ForbiddenError, NotFoundError, ValidationError
+from buska_core.notifications import NotificationService
+from buska_core.transaction import transactional
+from flask import current_app
 
-from app.core.exceptions import ForbiddenError, NotFoundError, ValidationError
-from app.core.transaction import transactional
+from app.extensions import audit_logger
 from app.models.base import db
 from app.models.enum import StatusViagem, UserRole
 from app.models.notificacao import Notificacao
 from app.models.rota import Rota, RotaAluno
 from app.models.user import User
 from app.models.viagem import AlunosConfirmados, Viagem
-from app.utils import audit_logger
 
 logger = logging.getLogger(__name__)
+
+
+def _inbox() -> NotificationService:
+    # db.session() é a Session real: o push_after_commit não funciona no proxy scoped_session.
+    return NotificationService(db.session(), Notificacao, current_app.extensions["push_sender"])
 
 
 class NotificacaoService:
 
     @staticmethod
     def _criar_notificacao_interna(usuario_id: str, titulo: str, mensagem: str) -> Notificacao:
-        nova = Notificacao(
-            usuario_id=usuario_id,
-            titulo=titulo,
-            mensagem=mensagem,
-            data_envio=datetime.now(UTC),
-        )
-        db.session.add(nova)
-
+        """Grava o aviso na sessão (quem chama faz o commit); o push sai só depois do commit."""
         usuario = db.session.get(User, usuario_id)
-
-        if usuario and getattr(usuario, "fcm_token", None):
-            try:
-                mensagem_fcm = messaging.Message(
-                    notification=messaging.Notification(
-                        title=titulo,
-                        body=mensagem,
-                    ),
-                    token=usuario.fcm_token,
-                )
-                response = messaging.send(mensagem_fcm)
-                logger.info(f"Push enviado com sucesso para {usuario.email}. ID: {response}")
-
-            except Exception as e:
-                logger.error(
-                    f"Falha ao enviar Push Notification via Firebase para {usuario.email}: {str(e)}"
-                )
-
-        return nova
+        return _inbox().create(usuario_id, titulo, mensagem, getattr(usuario, "fcm_token", None))
 
     @staticmethod
     def enviar_push_so_dados(usuario: User, dados: dict[str, str], collapse_key: str) -> None:
         """Push FCM silencioso (sem `notification`), alta prioridade. Nunca levanta."""
-        if not getattr(usuario, "fcm_token", None):
-            logger.debug(f"Push de dados ignorado: {usuario.email} sem fcm_token.")
-            return
-        try:
-            mensagem_fcm = messaging.Message(
-                data=dados,
-                token=usuario.fcm_token,
-                android=messaging.AndroidConfig(
-                    priority="high",
-                    ttl=timedelta(seconds=30),
-                    collapse_key=collapse_key,
-                ),
-            )
-            messaging.send(mensagem_fcm)
-        except ValueError as e:
-            # firebase_admin levanta ValueError quando não há app inicializado.
-            logger.debug(f"Push de dados ignorado, Firebase não configurado: {e}")
-        except Exception as e:
-            logger.warning(f"Falha ao enviar push de dados para {usuario.email}: {e}")
+        _inbox().push_data(usuario.fcm_token, dados, collapse_key)
 
     @staticmethod
     def notificar_por_gestor(user_id: str, dados: dict[str, Any]) -> dict[str, Any]:
@@ -136,7 +98,7 @@ class NotificacaoService:
         if not usuarios_notificados:
             raise NotFoundError("Nenhum aluno encontrado para receber este aviso.")
 
-        with transactional():
+        with transactional(db.session):
             for aluno_id in usuarios_notificados:
                 NotificacaoService._criar_notificacao_interna(aluno_id, titulo, mensagem)
 
@@ -156,60 +118,39 @@ class NotificacaoService:
 
         `estado`: "todas", "nao_lidas" ou "lidas".
         """
-        query = Notificacao.query.filter_by(usuario_id=user_id)
-        if estado == "nao_lidas":
-            query = query.filter(Notificacao.enviada.is_(False))
-        elif estado == "lidas":
-            query = query.filter(Notificacao.enviada.is_(True))
-        return (
-            query.order_by(Notificacao.created_at.desc(), Notificacao.id.desc())
-            .offset(offset)
-            .limit(limit)
-            .all()
-        )
+        lida = {"nao_lidas": False, "lidas": True}.get(estado)
+        return _inbox().list(user_id, limit, offset, read=lida)
 
     @staticmethod
     def contar_nao_lidas(user_id: str) -> int:
         """Quantos avisos o usuário ainda não leu (para o selo, sem baixar a lista)."""
-        return Notificacao.query.filter_by(usuario_id=user_id, enviada=False).count()
+        return _inbox().unread_count(user_id)
 
     @staticmethod
     def marcar_lida(user_id: str, notificacao_id: str) -> dict[str, str]:
-        notificacao = db.session.get(Notificacao, notificacao_id)
-        if not notificacao or str(notificacao.usuario_id) != str(user_id):
-            raise NotFoundError("Notificação não encontrada.")
-
-        with transactional():
-            notificacao.enviada = True
-
+        _inbox().mark_read(user_id, notificacao_id)
         return {"message": "Notificação marcada como lida."}
 
     @staticmethod
     def excluir(user_id: str, notificacao_id: str) -> dict[str, str]:
-        notificacao = db.session.get(Notificacao, notificacao_id)
-        if not notificacao or str(notificacao.usuario_id) != str(user_id):
-            raise NotFoundError("Notificação não encontrada.")
-
-        with transactional():
-            db.session.delete(notificacao)
-
+        _inbox().delete(user_id, notificacao_id)
         return {"message": "Notificação excluída."}
 
     @staticmethod
     def excluir_todas(user_id: str) -> dict[str, str]:
-        with transactional():
-            Notificacao.query.filter_by(usuario_id=user_id).delete()
-
+        _inbox().delete_all(user_id)
         return {"message": "Notificações excluídas."}
 
     @staticmethod
     def notificar_alunos_viagem_iniciada(viagem_id: str) -> None:
         """Avisa a partida: quem confirmou acompanha o trajeto, os demais alunos da rota são
         convidados a confirmar a presença."""
-        # O `except` largo é deliberado: quem chama é `controlar_viagem`, e uma
-        # falha de notificação não pode impedir a viagem de iniciar.
+        # Savepoint, não commit: quem chama (`controlar_viagem`) faz o commit, e uma falha
+        # aqui desfaz só os avisos, nunca o início da viagem.
+        # Flush fora do try: o begin_nested faria esse flush e engoliria um erro da viagem.
+        db.session.flush()
         try:
-            with transactional():
+            with db.session.begin_nested():
                 confirmados = AlunosConfirmados.query.filter_by(
                     viagem_id=viagem_id, confirmacao=True
                 ).all()
@@ -244,6 +185,5 @@ class NotificacaoService:
                             ),
                         )
         except Exception as e:
-            logger.error(
-                f"Falha ao orquestrar notificações de início da viagem {viagem_id}: {str(e)}"
-            )
+            # Só o tipo: a mensagem do erro pode trazer dados do aluno.
+            logger.error("Falha ao notificar início da viagem %s: %s", viagem_id, type(e).__name__)

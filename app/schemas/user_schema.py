@@ -1,6 +1,6 @@
+from buska_core.schemas import BaseSchema
 from marshmallow import fields
 
-from app.schemas.common import BaseSchema
 from app.schemas.endereco_schema import EnderecoMoradiaResponseSchema
 
 # ==========================================
@@ -34,7 +34,7 @@ class MotoristaCreateRequestSchema(BaseSchema):
 
     nome = fields.String(required=True)
     email = fields.Email(required=True)
-    password = fields.String(required=True, load_only=True)
+    password = fields.String(required=True, load_only=True, metadata={"strip": True})
     cpf = fields.String(required=True)
     telefone = fields.String(load_default=None)
     cnh = fields.String(required=True)
@@ -43,9 +43,9 @@ class MotoristaCreateRequestSchema(BaseSchema):
 class ChangePasswordRequestSchema(BaseSchema):
     """Schema for changing password."""
 
-    current_password = fields.String(required=True)
-    new_password = fields.String(required=True)
-    confirm_password = fields.String(load_default=None)
+    current_password = fields.String(required=True, metadata={"strip": True})
+    new_password = fields.String(required=True, metadata={"strip": True})
+    confirm_password = fields.String(load_default=None, metadata={"strip": True})
 
 
 class ChangePasswordResponseSchema(BaseSchema):

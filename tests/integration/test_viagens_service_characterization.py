@@ -12,13 +12,13 @@ import uuid
 from datetime import UTC, date, datetime, time, timedelta
 
 import pytest
-
-from app.core.exceptions import (
+from buska_core.exceptions import (
     ConflictError,
     ForbiddenError,
     NotFoundError,
     ValidationError,
 )
+
 from app.models.enum import DiaDaSemana, SentidoViagem, StatusViagem
 from app.models.geo import Ponto
 from app.models.notificacao import Notificacao
@@ -1619,12 +1619,8 @@ def test_consulta_do_motorista_nao_conta_como_observador(
 
 
 @pytest.fixture
-def fcm_enviados(monkeypatch):
-    enviados = []
-    monkeypatch.setattr(
-        "app.services.notificacao_service.messaging.send", lambda msg: enviados.append(msg)
-    )
-    return enviados
+def fcm_enviados(push):
+    return push.enviados
 
 
 def _viagem_com_token(_db, motorista, aluno, viagem):
@@ -1641,14 +1637,13 @@ def test_push_demanda_dispara_na_transicao_com_payload_exato(
 
     obter_localizacao_onibus(str(aluno.user.id), str(viagem.id))
 
-    assert len(fcm_enviados) == 1
-    msg = fcm_enviados[0]
-    assert msg.token == "token-motorista"
-    assert msg.notification is None
-    assert msg.data == {"tipo": "demanda_localizacao", "viagem_id": str(viagem.id)}
-    assert msg.android.priority == "high"
-    assert msg.android.ttl == timedelta(seconds=30)
-    assert msg.android.collapse_key == f"demanda_localizacao_{viagem.id}"
+    assert fcm_enviados == [
+        (
+            "token-motorista",
+            {"tipo": "demanda_localizacao", "viagem_id": str(viagem.id)},
+            f"demanda_localizacao_{viagem.id}",
+        )
+    ]
 
 
 def test_push_demanda_nao_dispara_dentro_da_janela(
@@ -1703,15 +1698,15 @@ def test_push_demanda_motorista_sem_token_nao_quebra(
 
 @pytest.mark.parametrize("erro", [RuntimeError("fcm fora"), ValueError("sem app")])
 def test_push_demanda_falha_do_firebase_nao_derruba_o_get(
-    _db, motorista, aluno, viagem_futura_iniciada_com_motorista, monkeypatch, erro
+    _db, motorista, aluno, viagem_futura_iniciada_com_motorista, push, monkeypatch, erro
 ):
     viagem = viagem_futura_iniciada_com_motorista
     _viagem_com_token(_db, motorista, aluno, viagem)
 
-    def falha(msg):
+    def falha(*_):
         raise erro
 
-    monkeypatch.setattr("app.services.notificacao_service.messaging.send", falha)
+    monkeypatch.setattr(push, "send_data", falha)
 
     resultado = obter_localizacao_onibus(str(aluno.user.id), str(viagem.id))
 

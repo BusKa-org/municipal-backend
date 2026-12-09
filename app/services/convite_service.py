@@ -1,21 +1,22 @@
 """Convites de cadastro de aluno: o gestor pré-cadastra, o aluno conclui pelo link e PIN."""
 
-import hashlib
-import hmac
-import logging
 import os
-import secrets
-from datetime import UTC, date, datetime, timedelta
+from copy import copy
+from datetime import UTC, date, datetime
+from functools import cache, partial
 from typing import Any
 
+from buska_core import invites
+from buska_core.auth import hash_password
+from buska_core.config import Settings
+from buska_core.exceptions import ConflictError, NotFoundError, ValidationError
+from buska_core.transaction import transactional
+from buska_core.validation import validate_cpf, validate_email, validate_password, validate_uuid
 from flask import current_app
 from marshmallow.exceptions import ValidationError as MarshmallowValidationError
-from sqlalchemy import update
-from werkzeug.security import generate_password_hash
 
 from app.core.authz import get_gestor_or_403
-from app.core.exceptions import ConflictError, NotFoundError, RateLimitError, ValidationError
-from app.core.transaction import transactional
+from app.extensions import audit_logger
 from app.models.base import db
 from app.models.convite import (
     ACEITO,
@@ -32,17 +33,9 @@ from app.models.rota import Rota, RotaAluno
 from app.models.user import Aluno, User
 from app.schemas.validators import validate_phone
 from app.services import aluno_service
-from app.utils import audit_logger, validate_cpf, validate_email, validate_password, validate_uuid
-from app.utils.email_sender import mail_configurado, send_email
-from app.utils.email_template import montar_email_html
-
-logger = logging.getLogger(__name__)
+from app.utils.email_template import LOGO_INLINE, montar_email_html
 
 LIMITE_LOTE = 500
-VALIDADE_DIAS = 7
-PIN_MAX_TENTATIVAS = 5
-MAX_TENTATIVAS_ENVIO = 3
-LIMITE_ENVIO_POR_EXECUCAO = 50
 
 # Versão dos documentos publicados em /termos-de-uso e /politica-de-privacidade. O aceite grava
 # esta versão no convite. Troque junto com o Anexo I (histórico) dos documentos.
@@ -59,59 +52,27 @@ ENDERECO_CAMPOS = {
     "opcionais": ["cep", "complemento"],
 }
 
-CONVITE_INVALIDO = "Convite inválido ou expirado"
-PIN_BLOQUEADO = "Muitas tentativas de PIN. Peça o reenvio do convite ao gestor."
+
+@cache
+def _settings_base() -> Settings:
+    # Uma leitura só do ambiente: Settings() loga avisos de config a cada instância.
+    return Settings()
 
 
-def _agora() -> datetime:
-    return datetime.now(UTC)
-
-
-# ─── Token e PIN: só o hash vai para o banco ───────────────────────────────────
-
-
-def hash_token(token: str) -> str:
-    return hashlib.sha256(token.encode()).hexdigest()
-
-
-def hash_pin(token: str, pin: str) -> str:
-    """HMAC com o segredo da aplicação: um PIN de 6 dígitos não resiste a um hash simples."""
-    chave = current_app.config["JWT_SECRET_KEY"].encode()
-    return hmac.new(chave, f"{token}:{pin.strip()}".encode(), hashlib.sha256).hexdigest()
-
-
-def gerar_token_e_pin(convite: Convite) -> tuple[str, str]:
-    """Gera link e PIN novos, grava só os hashes e a validade. Chamado pelo job de envio."""
-    token = secrets.token_urlsafe(32)
-    pin = f"{secrets.randbelow(1_000_000):06d}"
-    convite.token_hash = hash_token(token)
-    convite.pin_hash = hash_pin(token, pin)
-    convite.pin_tentativas = 0
-    convite.expira_em = _agora() + timedelta(days=VALIDADE_DIAS)
-    return token, pin
-
-
-def _voltar_para_fila(convite: Convite) -> None:
-    convite.status = PENDENTE
-    convite.token_hash = None
-    convite.pin_hash = None
-    convite.expira_em = None
-    convite.pin_tentativas = 0
-    convite.envio_tentativas = 0
-    convite.enviado_em = None
+def convite_settings() -> Settings:
+    """FRONTEND_URL, segredo do PIN e modo dev seguem o app.config e o ambiente, como antes."""
+    settings = copy(_settings_base())
+    settings.FRONTEND_URL = current_app.config.get("FRONTEND_URL") or ""
+    settings.DEBUG = os.getenv("FLASK_ENV", "development") == "development"
+    # Sem INVITE_PIN_SECRET o HMAC do PIN segue com JWT_SECRET_KEY: convites abertos valem.
+    settings.INVITE_PIN_SECRET = (
+        os.getenv("INVITE_PIN_SECRET") or current_app.config["JWT_SECRET_KEY"]
+    )
+    return settings
 
 
 def _expirar_vencidos(prefeitura_id) -> None:
-    db.session.execute(
-        update(Convite)
-        .where(
-            Convite.prefeitura_id == prefeitura_id,
-            Convite.status == ENVIADO,
-            Convite.expira_em <= _agora(),
-        )
-        .values(status=EXPIRADO)
-    )
-    db.session.commit()
+    invites.expire_overdue(db.session, Convite, Convite.prefeitura_id == prefeitura_id)
 
 
 # ─── Gestor: criar em lote ─────────────────────────────────────────────────────
@@ -232,7 +193,7 @@ def criar_convites(gestor_id: str, itens: list[dict[str, Any]]) -> list[dict[str
 
     resultados: list[dict[str, Any]] = []
     gravados: dict[str, Convite] = {}
-    with transactional():
+    with transactional(db.session):
         for posicao, item in enumerate(itens, start=1):
             email_informado = ""
             if isinstance(item.get("email"), str):
@@ -269,7 +230,7 @@ def criar_convites(gestor_id: str, itens: list[dict[str, Any]]) -> list[dict[str
             convite.telefone = dados["telefone"]
             convite.instituicao_id = dados["instituicao_id"]
             convite.rota_id = dados["rota_id"]
-            _voltar_para_fila(convite)
+            invites.requeue(convite)
             db.session.add(convite)
             por_email[email] = convite
             gravados[email] = convite
@@ -306,7 +267,13 @@ def listar_convites(gestor_id: str, status: str | None = None) -> list[Convite]:
 
 
 def _convite_da_prefeitura(gestor, convite_id: str) -> Convite:
-    convite = db.session.get(Convite, validate_uuid(convite_id, "Convite"))
+    # Travado como no aceite do core: reenviar/cancelar não sobrescrevem um aceite simultâneo.
+    convite = db.session.get(
+        Convite,
+        validate_uuid(convite_id, "Convite"),
+        with_for_update=True,
+        populate_existing=True,
+    )
     if convite is None or convite.prefeitura_id != gestor.prefeitura_id:
         raise NotFoundError("Convite não encontrado")
     return convite
@@ -316,11 +283,8 @@ def reenviar_convite(gestor_id: str, convite_id: str) -> Convite:
     """Volta o convite para a fila. O job gera link e PIN novos, e os antigos deixam de valer."""
     gestor = get_gestor_or_403(gestor_id, "Apenas gestores podem reenviar convites")
     convite = _convite_da_prefeitura(gestor, convite_id)
-    if convite.status in (ACEITO, CANCELADO):
-        raise ConflictError("Este convite já foi aceito ou cancelado")
-
-    with transactional():
-        _voltar_para_fila(convite)
+    with transactional(db.session):
+        invites.requeue(convite)
 
     audit_logger.log_user_action(
         action="reenviar_convite",
@@ -337,7 +301,7 @@ def cancelar_convite(gestor_id: str, convite_id: str) -> None:
     if convite.status in (ACEITO, CANCELADO):
         raise ConflictError("Este convite já foi aceito ou cancelado")
 
-    with transactional():
+    with transactional(db.session):
         convite.status = CANCELADO
 
     audit_logger.log_user_action(
@@ -351,43 +315,11 @@ def cancelar_convite(gestor_id: str, convite_id: str) -> None:
 # ─── Aluno convidado: PIN e aceite ─────────────────────────────────────────────
 
 
-def _convite_por_token(token: str) -> Convite:
-    """Mesmo 404 para token inexistente, expirado, aceito ou cancelado."""
-    convite = Convite.query.filter_by(token_hash=hash_token(token), status=ENVIADO).first()
-    if convite is None or convite.expira_em is None or convite.expira_em <= _agora():
-        raise NotFoundError(CONVITE_INVALIDO)
-    return convite
-
-
-def _conferir_pin(convite: Convite, token: str, pin: str) -> None:
-    if convite.pin_tentativas >= PIN_MAX_TENTATIVAS:
-        raise RateLimitError(PIN_BLOQUEADO)
-    if hmac.compare_digest(convite.pin_hash or "", hash_pin(token, pin)):
-        return
-
-    # UPDATE atômico: requisições simultâneas não escapam da contagem.
-    tentativas = db.session.execute(
-        update(Convite)
-        .where(Convite.id == convite.id)
-        .values(pin_tentativas=Convite.pin_tentativas + 1)
-        .returning(Convite.pin_tentativas)
-    ).scalar_one()
-    db.session.commit()
-    restantes = PIN_MAX_TENTATIVAS - tentativas
-    if restantes <= 0:
-        raise RateLimitError(PIN_BLOQUEADO)
-    raise ValidationError(
-        f"PIN incorreto. Restam {restantes} tentativa(s).",
-        details={"tentativas_restantes": restantes},
-    )
-
-
 def validar_pin(token: str, pin: str) -> dict[str, Any]:
     """Só depois do PIN correto devolve os dados do convite e os termos de uso."""
-    convite = _convite_por_token(token)
-    _conferir_pin(convite, token, pin)
+    convite = invites.verify_pin(db.session, Convite, token, pin, convite_settings())
 
-    return {
+    resposta: dict[str, Any] = {
         "nome": convite.nome,
         "email": convite.email,
         "telefone": convite.telefone,
@@ -399,13 +331,12 @@ def validar_pin(token: str, pin: str) -> dict[str, Any]:
         "termos_versao": TERMOS_DE_USO_VERSAO,
         "termos_texto": TERMOS_DE_USO_TEXTO,
     }
+    db.session.rollback()  # só leitura: solta a trava FOR UPDATE do verify_pin
+    return resposta
 
 
-def aceitar_convite(token: str, dados: dict[str, Any]) -> Aluno:
-    """Cria o Aluno a partir do convite. Maior de idade entra ACTIVE, menor aguarda o responsável."""
-    convite = _convite_por_token(token)
-    _conferir_pin(convite, token, dados["pin"])
-
+def _criar_aluno(convite: Convite, dados: dict[str, Any]) -> tuple[Aluno, str]:
+    """on_accept do core: roda na transação do aceite, com o convite travado."""
     if dados.get("aceite_termos") is not True:
         raise ValidationError("É preciso aceitar os termos de uso")
     senha = validate_password(dados["senha"])
@@ -422,44 +353,52 @@ def aceitar_convite(token: str, dados: dict[str, Any]) -> Aluno:
     if User.query.filter_by(cpf=cpf).first():
         raise ConflictError("Este CPF já está cadastrado.", field="cpf")
 
-    agora = _agora()
-    with transactional():
-        aluno = Aluno(
-            prefeitura_id=convite.prefeitura_id,
-            nome=convite.nome,
-            email=convite.email,
-            senha_hash=generate_password_hash(senha),
-            cpf=cpf,
-            telefone=telefone,
-            role=UserRole.ALUNO,
-            data_nascimento=nascimento,
-            instituicao_id=convite.instituicao_id,
-        )
-        if aluno.is_minor:
-            if not dados.get("nome_responsavel"):
-                raise ValidationError(
-                    "Nome do responsável é obrigatório para menores de 18 anos",
-                    details={"field": "nome_responsavel"},
-                )
-            aluno.status = UserStatus.PENDING_SIGNUP
-            aluno.nome_responsavel = dados["nome_responsavel"]
-            aluno.cpf_responsavel = dados.get("cpf_responsavel")
-            aluno_service.preparar_consentimento_responsavel(aluno, dados.get("email_responsavel"))
-        else:
-            aluno.status = UserStatus.ACTIVE
-            aluno.signup_completed_at = agora
-        db.session.add(aluno)
-        db.session.flush()
+    aluno = Aluno(
+        prefeitura_id=convite.prefeitura_id,
+        nome=convite.nome,
+        email=convite.email,
+        senha_hash=hash_password(senha),
+        cpf=cpf,
+        telefone=telefone,
+        role=UserRole.ALUNO,
+        data_nascimento=nascimento,
+        instituicao_id=convite.instituicao_id,
+    )
+    if aluno.is_minor:
+        if not dados.get("nome_responsavel"):
+            raise ValidationError(
+                "Nome do responsável é obrigatório para menores de 18 anos",
+                details={"field": "nome_responsavel"},
+            )
+        aluno.status = UserStatus.PENDING_SIGNUP
+        aluno.nome_responsavel = dados["nome_responsavel"]
+        aluno.cpf_responsavel = dados.get("cpf_responsavel")
+        aluno_service.preparar_consentimento_responsavel(aluno, dados.get("email_responsavel"))
+    else:
+        aluno.status = UserStatus.ACTIVE
+        aluno.signup_completed_at = datetime.now(UTC)
+    db.session.add(aluno)
+    db.session.flush()
 
-        if convite.rota_id:
-            db.session.add(RotaAluno(rota_id=convite.rota_id, aluno_id=aluno.id))
-        aluno_service.gravar_endereco_de_moradia(aluno, dados["endereco"])
+    if convite.rota_id:
+        db.session.add(RotaAluno(rota_id=convite.rota_id, aluno_id=aluno.id))
+    aluno_service.gravar_endereco_de_moradia(aluno, dados["endereco"])
 
-        convite.status = ACEITO
-        convite.aceito_em = agora
-        convite.termos_versao = TERMOS_DE_USO_VERSAO
-        convite.aluno_id = aluno.id
-        convite.pin_hash = None
+    convite.termos_versao = TERMOS_DE_USO_VERSAO
+    convite.aluno_id = aluno.id
+    return aluno, str(convite.id)
+
+
+def aceitar_convite(token: str, dados: dict[str, Any]) -> Aluno:
+    """Cria o Aluno a partir do convite. Maior de idade entra ACTIVE, menor aguarda o responsável."""
+    aluno, convite_id = invites.accept(
+        db.session,
+        Convite,
+        token=token,
+        pin=dados["pin"],
+        settings=convite_settings(),
+        on_accept=lambda convite: _criar_aluno(convite, dados),
+    )
 
     if aluno.is_minor:
         aluno_service.enviar_email_consentimento_responsavel(aluno)
@@ -468,7 +407,7 @@ def aceitar_convite(token: str, dados: dict[str, Any]) -> Aluno:
         action="aceitar_convite",
         user_id=str(aluno.id),
         resource_type="convite",
-        resource_id=str(convite.id),
+        resource_id=convite_id,
     )
     return aluno
 
@@ -476,10 +415,10 @@ def aceitar_convite(token: str, dados: dict[str, Any]) -> Aluno:
 # ─── Envio do e-mail (chamado pelo job_convites) ───────────────────────────────
 
 
-def _montar_email(convite: Convite, link: str, pin: str, frontend_url: str) -> tuple[str, str, str]:
+def _montar_email(settings: Settings, convite: Convite, link: str, pin: str) -> invites.InviteEmail:
     """Assunto, texto simples e HTML do convite."""
     assunto = "Seu convite para o BusKá"
-    url_web = frontend_url.rstrip("/")
+    url_web = settings.FRONTEND_URL.strip().rstrip("/")
     url_apk = f"{url_web}/buska.apk"
     texto = (
         f"Oi, {convite.nome}!\n\n"
@@ -491,7 +430,7 @@ def _montar_email(convite: Convite, link: str, pin: str, frontend_url: str) -> t
         "Abra o link e informe o código de acesso (PIN). O código é pessoal.\n"
         f"Link: {link}\n"
         f"Código de acesso (PIN): {pin}\n"
-        f"O convite vale por {VALIDADE_DIAS} dias. "
+        f"O convite vale por {settings.INVITE_TTL_DAYS} dias. "
         "Se você não esperava este e-mail, ignore esta mensagem.\n\n"
         "2. Instale o BusKá\n"
         "ANDROID (pelo app):\n"
@@ -529,77 +468,17 @@ def _montar_email(convite: Convite, link: str, pin: str, frontend_url: str) -> t
         botao_url=link,
         pin=pin,
         validade=(
-            f"O convite vale por {VALIDADE_DIAS} dias. "
+            f"O convite vale por {settings.INVITE_TTL_DAYS} dias. "
             "Se você não esperava este e-mail, ignore esta mensagem."
         ),
         links_app=(url_apk, url_web),
     )
-    return assunto, texto, pagina
-
-
-def _desfazer_credenciais(convite: Convite) -> None:
-    convite.token_hash = None
-    convite.pin_hash = None
-    convite.expira_em = None
+    return invites.InviteEmail(assunto, texto, pagina, LOGO_INLINE)
 
 
 def processar_envios() -> int:
-    """Envia os convites PENDENTES: link e PIN novos a cada envio, só os hashes ficam salvos.
-
-    Devolve quantos convites saíram da fila. Sem configuração de e-mail em produção,
-    a fila fica intacta e nada de link ou PIN vai para o log.
-    """
-    frontend_url = (current_app.config.get("FRONTEND_URL") or "").strip()
-    if frontend_url == "":
-        logger.error("FRONTEND_URL vazio: convites continuam na fila.")
-        return 0
-
-    em_desenvolvimento = os.getenv("FLASK_ENV", "development") == "development"
-    if not mail_configurado() and not em_desenvolvimento:
-        logger.warning("E-mail não configurado: convites continuam na fila.")
-        return 0
-
-    pendentes = (
-        Convite.query.filter(
-            Convite.status == PENDENTE, Convite.envio_tentativas < MAX_TENTATIVAS_ENVIO
-        )
-        .order_by(Convite.created_at.asc())
-        .limit(LIMITE_ENVIO_POR_EXECUCAO)
-        .all()
+    """Envia os convites PENDENTES (job_convites). Devolve quantos saíram da fila."""
+    settings = convite_settings()
+    return invites.send_pending(
+        db.session, Convite, render=partial(_montar_email, settings), settings=settings
     )
-
-    enviados = 0
-    for convite in pendentes:
-        token, pin = gerar_token_e_pin(convite)
-        link = f"{frontend_url.rstrip('/')}/convite/{token}"
-
-        if mail_configurado():
-            assunto, texto, pagina = _montar_email(convite, link, pin, frontend_url)
-            try:
-                send_email(
-                    to=convite.email,
-                    subject=assunto,
-                    body_plain=texto,
-                    body_html=pagina,
-                    logo_inline=True,
-                )
-            except Exception:
-                convite.envio_tentativas += 1
-                _desfazer_credenciais(convite)
-                db.session.commit()
-                logger.exception("Falha ao enviar o convite %s", convite.id)
-                continue
-        else:
-            logger.warning(
-                "Desenvolvimento sem e-mail: convite de %s, link %s PIN %s",
-                convite.email,
-                link,
-                pin,
-            )
-
-        convite.status = ENVIADO
-        convite.enviado_em = _agora()
-        db.session.commit()
-        enviados += 1
-
-    return enviados

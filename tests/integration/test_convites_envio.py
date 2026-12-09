@@ -13,7 +13,7 @@ from app.tasks.convite_tasks import job_convites
 
 pytestmark = pytest.mark.integration
 
-SMTP = "app.utils.email_sender.smtplib.SMTP"
+SMTP = "buska_core.notifications.smtplib.SMTP"
 
 
 @pytest.fixture()

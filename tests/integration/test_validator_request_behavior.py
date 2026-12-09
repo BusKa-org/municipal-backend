@@ -4,7 +4,7 @@ These validators are wired into two different layers:
 
 * ``app/schemas/validators.py`` runs inside Marshmallow schemas, so its errors
   are reported as field errors (generic message + ``details`` keyed by field).
-* ``app/utils/validators.py`` runs inside the service layer, so its errors are
+* ``buska_core.validation`` runs inside the service layer, so its errors are
   reported as application errors (the text is carried in ``message``).
 
 Both layers are reachable in production on different endpoints, and the two

@@ -13,7 +13,7 @@ these before adding a new instance of the same shape.
 
 ## Use `transactional()`, don't hand-roll the same try/except again
 
-`app/core/transaction.py` already provides this, and it is the right shape —
+`buska_core.transaction.transactional(db.session)` already provides this, and it is the right shape —
 commits on success, rolls back and converts an `IntegrityError` into a clean
 `ConflictError`, re-raises anything else for the global handler to turn into a
 generic 500:
@@ -47,8 +47,9 @@ try/except.
 
 ## Never put exception text in a client-facing message
 
-`app/core/error_handlers.py` returns `AppError.message` **verbatim** in the
-JSON response body. The manual pattern above interpolates `str(e)` into that
+`buska_core.error_handlers` returns `AppError.message` **verbatim** in the
+JSON response body for 4xx (5xx get a generic message, except our 502/503
+external-service notices kept by the `payload_hook` in `app/__init__.py`). The manual pattern above interpolates `str(e)` into that
 message — which can contain SQL fragments, constraint names, or driver
 internals — and this is inconsistent with the catch-all `Exception` handler
 two levels up, which deliberately returns a generic "Erro interno do
@@ -72,9 +73,9 @@ times across `app/services/*.py` (`pontos_service`, `onibus_service`,
 `user_service.py` already has a private `_get_user_or_404` doing the same
 thing for its own file only. Before writing another
 `x = Model.query.get(id); if not x: raise NotFoundError(...)`, check
-`app/utils/validators.py` (the existing home for cross-service helpers like
-`validate_uuid`) for one first, and add it there if it doesn't exist yet
-rather than writing a sixth copy.
+`buska_core.validation` (e.g. `validate_uuid`) and `app/core/authz.py` for one
+first, and add it to `app/core/authz.py` if it doesn't exist yet rather than
+writing a sixth copy.
 
 ## Batch a query, don't run one per loop iteration
 

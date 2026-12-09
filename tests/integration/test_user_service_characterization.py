@@ -11,15 +11,15 @@ the SAME PR that changes the behaviour of
 import uuid
 
 import pytest
-from werkzeug.security import check_password_hash
-
-from app.core.exceptions import (
+from buska_core.exceptions import (
     AppError,
     ConflictError,
     ForbiddenError,
     NotFoundError,
     ValidationError,
 )
+from werkzeug.security import check_password_hash
+
 from app.models.enum import UserRole, UserStatus
 from app.models.user import Motorista, User
 from app.services import user_service
@@ -358,6 +358,17 @@ def test_create_motorista_cnh_e_unica_entre_prefeituras(_db, gestor, other_motor
 def test_change_password_troca_a_senha(_db, aluno):
     change_password(
         str(aluno.user.id), {"current_password": SENHA, "new_password": "NovaSenha123!"}
+    )
+
+    _db.session.expire_all()
+    assert check_password_hash(_db.session.get(User, aluno.user.id).senha_hash, "NovaSenha123!")
+
+
+def test_change_password_sem_confirmacao_como_vem_do_schema(_db, aluno):
+    """O schema manda confirm_password=None quando o campo não vem; ele é opcional."""
+    change_password(
+        str(aluno.user.id),
+        {"current_password": SENHA, "new_password": "NovaSenha123!", "confirm_password": None},
     )
 
     _db.session.expire_all()

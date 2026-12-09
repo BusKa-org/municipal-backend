@@ -1,13 +1,10 @@
 import os
-from collections.abc import Iterator
-from contextlib import contextmanager
-from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
-from typing import Any
 
 import pytest
+from buska_core.testing import Actor, AuthenticatedClient, require_test_database
 from flask_jwt_extended import create_access_token
-from sqlalchemy import event, text
+from sqlalchemy import text
 
 from app import create_app
 from app.models.base import db
@@ -26,112 +23,7 @@ from tests.factories.rota_factory import (
 from tests.factories.user_factory import AlunoFactory, GestorFactory, MotoristaFactory
 from tests.factories.viagem_factory import AlunosConfirmadosFactory, ViagemFactory
 
-
-class AuthenticatedClient:
-    def __init__(self, flask_client, default_headers: dict[str, str]):
-        self._client = flask_client
-        self._default_headers = default_headers
-
-    def _merge(self, headers: dict[str, str] | None):
-        merged = dict(self._default_headers)
-        if headers:
-            merged.update(headers)
-        return merged
-
-    def get(self, *a, headers=None, **kw):
-        return self._client.get(*a, headers=self._merge(headers), **kw)
-
-    def post(self, *a, headers=None, **kw):
-        return self._client.post(*a, headers=self._merge(headers), **kw)
-
-    def put(self, *a, headers=None, **kw):
-        return self._client.put(*a, headers=self._merge(headers), **kw)
-
-    def patch(self, *a, headers=None, **kw):
-        return self._client.patch(*a, headers=self._merge(headers), **kw)
-
-    def delete(self, *a, headers=None, **kw):
-        return self._client.delete(*a, headers=self._merge(headers), **kw)
-
-
-@dataclass
-class Actor:
-    user: Any
-    headers: dict[str, str]
-    client: AuthenticatedClient
-
-
-class QueryCounter:
-    """Coleta as queries SQL emitidas dentro de um bloco.
-
-    Existe para tornar N+1 uma asserção e não uma impressão. Um teste que
-    afirma "esse endpoint faz 4 queries" falha quando alguém reintroduz o
-    lazy load, e a mensagem de falha mostra o SQL repetido.
-    """
-
-    def __init__(self) -> None:
-        self.statements: list[str] = []
-
-    @property
-    def count(self) -> int:
-        return len(self.statements)
-
-    def matching(self, fragment: str) -> list[str]:
-        """Statements que contêm `fragment` (case-insensitive)."""
-        needle = fragment.lower()
-        return [s for s in self.statements if needle in s.lower()]
-
-    def report(self) -> str:
-        """SQL capturado, agrupado por statement idêntico e ordenado por repetição.
-
-        O statement mais repetido é quase sempre o N+1.
-        """
-        if not self.statements:
-            return "(nenhuma query capturada)"
-        counts: dict[str, int] = {}
-        for stmt in self.statements:
-            normalised = " ".join(stmt.split())
-            counts[normalised] = counts.get(normalised, 0) + 1
-        lines = [f"{self.count} queries:"]
-        for stmt, n in sorted(counts.items(), key=lambda kv: -kv[1]):
-            lines.append(f"  {n:>3}x  {stmt[:160]}")
-        return "\n".join(lines)
-
-    def assert_at_most(self, expected: int) -> None:
-        msg = f"esperava no máximo {expected} queries, saíram {self.count}\n{self.report()}"
-        assert self.count <= expected, msg
-
-
-@pytest.fixture()
-def query_counter(_db):
-    """Fábrica de context manager que conta queries num trecho específico.
-
-    Escopo explícito de propósito: a montagem das fixtures também emite SQL,
-    e contá-la junto tornaria os números inúteis.
-
-        def test_agenda_nao_tem_n_mais_1(query_counter, aluno):
-            with query_counter() as qc:
-                resp = aluno.client.get("/api/v1/alunos/me/agenda")
-            qc.assert_at_most(5)
-    """
-
-    @contextmanager
-    def _counter() -> Iterator[QueryCounter]:
-        counter = QueryCounter()
-        engine = _db.engine
-
-        def _on_execute(conn, cursor, statement, parameters, context, executemany):
-            counter.statements.append(statement)
-
-        event.listen(engine, "before_cursor_execute", _on_execute)
-        try:
-            yield counter
-        finally:
-            # Remoção no finally: um listener vazado contaminaria todos os
-            # testes seguintes da sessão, já que a engine é compartilhada.
-            event.remove(engine, "before_cursor_execute", _on_execute)
-
-    return _counter
+# O plugin buska_core.testing (query_counter) entra pelo `-p` do addopts no pyproject.toml.
 
 
 # A suíte nunca deve iniciar o scheduler. A variável pode vazar do shell do dev.
@@ -149,20 +41,10 @@ TEST_DB_NAME = os.getenv("TEST_DB_NAME", "buska_test")
 os.environ["DB_NAME"] = TEST_DB_NAME
 
 
-def _exigir_banco_de_teste(engine) -> None:
-    """Aborta a suíte se o alvo real da engine não for um banco de teste.
-
-    Guarda contra a regressão que apagava o banco de desenvolvimento: o alvo
-    verificado é `engine.url`, não o `app.config`, porque foi exatamente a
-    divergência entre os dois que passou despercebida.
-    """
-    nome = engine.url.database or ""
-    if nome != TEST_DB_NAME:
-        raise RuntimeError(
-            f"A suíte está prestes a rodar create_all/drop_all em {nome!r}, "
-            f"que não é o banco de teste ({TEST_DB_NAME!r}). Alvo real da engine: "
-            f"{engine.url.render_as_string(hide_password=True)}. Abortando."
-        )
+@pytest.fixture(autouse=True)
+def _sem_consulta_de_senha_vazada(monkeypatch):
+    """A suíte não consulta o Have I Been Pwned: nada de rede nem de serviço de terceiros."""
+    monkeypatch.setattr("buska_core.auth.passwords.is_password_breached", lambda *a, **kw: False)
 
 
 @pytest.fixture(scope="session")
@@ -179,10 +61,31 @@ def app():
     return app
 
 
+class PushFalso:
+    """Troca o FcmPushSender: guarda o que seria enviado ao Firebase."""
+
+    def __init__(self):
+        self.enviados = []
+
+    def send(self, token, title, body):
+        self.enviados.append((token, title, body))
+
+    def send_data(self, token, data, collapse_key):
+        self.enviados.append((token, data, collapse_key))
+
+
+@pytest.fixture()
+def push(app, monkeypatch):
+    falso = PushFalso()
+    monkeypatch.setitem(app.extensions, "push_sender", falso)
+    return falso
+
+
 @pytest.fixture()
 def _db(app):
     with app.app_context():
-        _exigir_banco_de_teste(db.engine)
+        # Confere o alvo real da engine, não o config: a divergência já apagou o banco de dev.
+        require_test_database(db.engine, TEST_DB_NAME)
         # A busca de instituições usa estas extensões (a migração cria no banco real).
         db.session.execute(text("CREATE EXTENSION IF NOT EXISTS unaccent"))
         db.session.execute(text("CREATE EXTENSION IF NOT EXISTS pg_trgm"))
@@ -191,6 +94,12 @@ def _db(app):
         yield db
         db.session.remove()
         db.drop_all()
+
+
+@pytest.fixture()
+def db_engine(_db):
+    """Engine que o `query_counter` do buska_core.testing escuta."""
+    return _db.engine
 
 
 @pytest.fixture()

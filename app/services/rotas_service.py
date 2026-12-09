@@ -4,16 +4,18 @@ import logging
 from datetime import date
 from typing import Any
 
-from sqlalchemy import case, or_
-from sqlalchemy.orm import joinedload
-
-from app.core.authz import exigir_motorista_e_onibus_da_prefeitura
-from app.core.exceptions import (
+from buska_core.exceptions import (
     ForbiddenError,
     NotFoundError,
     ValidationError,
 )
-from app.core.transaction import transactional
+from buska_core.transaction import transactional
+from buska_core.validation import validate_uuid
+from sqlalchemy import case, or_
+from sqlalchemy.orm import joinedload
+
+from app.core.authz import exigir_motorista_e_onibus_da_prefeitura
+from app.extensions import audit_logger
 from app.models.base import db
 from app.models.enum import DiaDaSemana, SentidoViagem, StatusViagem, UserRole
 from app.models.geo import Instituicao, Ponto
@@ -30,7 +32,6 @@ from app.models.rota import (
 from app.models.user import User
 from app.models.viagem import Viagem
 from app.services.viagens_service import gerar_viagens_da_rota
-from app.utils import audit_logger, validate_uuid
 
 logger = logging.getLogger(__name__)
 
@@ -139,7 +140,7 @@ def set_abertura_municipal(user_id: str, aceita: bool) -> dict[str, Any]:
     prefeitura = db.session.get(Prefeitura, user.prefeitura_id)
     if prefeitura is None:
         raise NotFoundError("Prefeitura não encontrada")
-    with transactional():
+    with transactional(db.session):
         prefeitura.aceita_alunos_de_fora = aceita
     audit_logger.log_user_action(
         action="abertura_municipal",
@@ -250,7 +251,7 @@ def gerenciar_inscricao_aluno(user_id: str, rota_id: str, data: dict[str, Any]) 
         if inscricao_existente:
             return {"message": "Aluno já inscrito nesta rota"}
 
-        with transactional():
+        with transactional(db.session):
             nova_inscricao = RotaAluno(rota_id=rota.id, aluno_id=aluno.id)
             db.session.add(nova_inscricao)
 
@@ -266,7 +267,7 @@ def gerenciar_inscricao_aluno(user_id: str, rota_id: str, data: dict[str, Any]) 
     if not inscricao_existente:
         raise NotFoundError("Aluno não está inscrito nesta rota")
 
-    with transactional():
+    with transactional(db.session):
         db.session.delete(inscricao_existente)
 
     audit_logger.log_user_action(
@@ -327,7 +328,7 @@ def set_meu_ponto_embarque(user_id: str, rota_id: str, data: dict[str, Any]) -> 
         if na_rota is None:
             raise ValidationError("O ponto não pertence a esta rota", details={"field": campo})
 
-    with transactional():
+    with transactional(db.session):
         if data.get("ponto_embarque_id") is not None:
             inscricao.ponto_embarque_padrao_id = data["ponto_embarque_id"]
         if data.get("ponto_desembarque_id") is not None:
@@ -338,7 +339,7 @@ def set_meu_ponto_embarque(user_id: str, rota_id: str, data: dict[str, Any]) -> 
 def esquecer_meu_ponto_embarque(user_id: str, rota_id: str) -> dict[str, Any]:
     """Limpa as duas escolhas lembradas: o app volta a perguntar a cada confirmação."""
     inscricao = _inscricao_do_aluno(user_id, rota_id)
-    with transactional():
+    with transactional(db.session):
         inscricao.ponto_embarque_padrao_id = None
         inscricao.ponto_desembarque_padrao_id = None
     return _padroes_resposta(inscricao)
@@ -358,7 +359,7 @@ def create_rota(gestor_id: str, data: dict[str, Any]) -> Rota:
     if not nome:
         raise ValidationError("Nome da rota é obrigatório")
 
-    with transactional():
+    with transactional(db.session):
         # If a driver creates a route, automatically assign themselves as the default driver
         motorista_id = data.get("motorista_padrao_id")
         if not motorista_id and user.role == UserRole.MOTORISTA:
@@ -458,7 +459,7 @@ def add_ponto(gestor_id: str, rota_id: str, data: dict[str, Any]) -> None:
     if not pontos or not isinstance(pontos, list):
         raise ValidationError("A rota deve conter pelo menos um ponto válido")
 
-    with transactional():
+    with transactional(db.session):
         # Clear existing route points (replacing with new set)
         RotaPonto.query.filter_by(rota_id=rota.id).delete()
         db.session.flush()
@@ -526,7 +527,7 @@ def add_horario(gestor_id: str, rota_id: str, data: dict[str, Any]) -> HorarioRo
     if not dias_list:
         raise ValidationError("Selecione pelo menos um dia da semana")
 
-    with transactional():
+    with transactional(db.session):
         novo_horario = HorarioRota(
             rota_id=rota.id,
             horario_saida=data.get("horario_saida"),
@@ -619,7 +620,7 @@ def update_rota(user_id: str, rota_id: str, data: dict[str, Any]) -> Rota:
         rota.prefeitura_id, data.get("motorista_padrao_id"), data.get("veiculo_padrao_id")
     )
 
-    with transactional():
+    with transactional(db.session):
         if "nome" in data:
             rota.nome = data.get("nome")
             updated_fields.append("nome")
@@ -704,7 +705,7 @@ def delete_rota(user_id: str, rota_id: str) -> None:
         )
         raise ForbiddenError("Acesso negado")
 
-    with transactional():
+    with transactional(db.session):
         # Store route name for audit log
         rota_nome = rota.nome
 
@@ -842,7 +843,7 @@ def set_ordem_instituicoes(
             if inst.prefeitura_id != rota.prefeitura_id:
                 raise ValidationError("Instituição de outra prefeitura")
 
-    with transactional():
+    with transactional(db.session):
         RotaInstituicaoOrdem.query.filter_by(rota_id=rota.id).delete()
         for posicao, inst_id in enumerate(ids):
             db.session.add(

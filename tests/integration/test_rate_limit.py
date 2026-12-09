@@ -1,17 +1,12 @@
 import uuid
+from datetime import UTC, datetime, timedelta
 
 import pytest
+from buska_core.ratelimit import client_key, email_key, email_or_token_key, hash_key, token_key
 from flask import request
 from flask_jwt_extended import create_access_token
 
-from app.extensions import (
-    _chave_do_cliente,
-    _chave_por_email,
-    _chave_por_email_ou_token,
-    _chave_por_token,
-    _hash,
-    limiter,
-)
+from app.extensions import limiter
 
 LOGIN = "/v1/auth/login"
 FORGOT = "/v1/auth/forgot-password"
@@ -136,27 +131,27 @@ def test_cors_expoe_os_headers_do_limite(limitado):
 )
 def test_corpo_sem_email_valido_cai_num_balde_so(app, kwargs):
     with app.test_request_context(LOGIN, method="POST", **kwargs):
-        assert _chave_por_email() == "sem-email"
+        assert email_key() == "no-email"
 
 
 @pytest.mark.integration
 def test_chave_do_email_nao_consome_o_corpo(app):
     with app.test_request_context(LOGIN, method="POST", json={"email": " A@X.com "}):
-        assert _chave_por_email() == f"email:{_hash('a@x.com')}"
+        assert email_key() == f"email:{hash_key('a@x.com')}"
         assert request.get_json() == {"email": " A@X.com "}
 
 
 @pytest.mark.integration
 def test_reset_de_senha_conta_pelo_token_sem_email(app):
     with app.test_request_context(RESET, method="POST", json={"token": "abc", "new_password": "x"}):
-        assert _chave_por_email_ou_token() == f"token:{_hash('abc')}"
+        assert email_or_token_key() == f"token:{hash_key('abc')}"
         assert request.get_json()["new_password"] == "x"
 
 
 @pytest.mark.integration
 def test_reset_de_senha_ignora_token_da_query_string(app):
     with app.test_request_context(f"{RESET}?token=abc", method="POST", json={}):
-        assert _chave_por_email_ou_token() == "sem-token"
+        assert email_or_token_key() == "no-token"
 
 
 @pytest.mark.integration
@@ -164,17 +159,17 @@ def test_chave_nao_guarda_token_nem_email_em_claro(app):
     token = str(uuid.uuid4())
     url = f"/v1/alunos/guardian-consent/{token}"
     with app.test_request_context(url):
-        chave = _chave_por_token()
+        chave = token_key()
     with app.test_request_context(url, method="POST"):
-        mesma_chave = _chave_por_token()
+        mesma_chave = token_key()
     with app.test_request_context(f"/v1/alunos/guardian-consent/{uuid.uuid4()}"):
-        outra_chave = _chave_por_token()
+        outra_chave = token_key()
     assert token not in chave
     assert chave == mesma_chave
     assert chave != outra_chave
 
     with app.test_request_context(LOGIN, method="POST", json={"email": "a@x.com"}):
-        assert "a@x.com" not in _chave_por_email()
+        assert "a@x.com" not in email_key()
 
 
 @pytest.mark.integration
@@ -184,8 +179,8 @@ def test_jwt_invalido_conta_pelo_ip(app):
         headers={"Authorization": "Bearer nao-e-um-jwt"},
         environ_base={"REMOTE_ADDR": "10.0.0.9"},
     ):
-        chave = _chave_do_cliente()
-        assert chave == f"ip:{_hash('10.0.0.9')}"
+        chave = client_key()
+        assert chave == f"ip:{hash_key('10.0.0.9')}"
     assert "10.0.0.9" not in chave
 
 
@@ -216,3 +211,24 @@ def test_health_e_ready_ficam_fora_do_limite(limitado):
 def test_limitador_desligado_na_suite(client):
     for _ in range(5):
         assert client.post(RESET, json={}).status_code == 400
+
+
+@pytest.mark.integration
+def test_token_revogado_conta_pelo_ip(app, aluno, _db):
+    with app.app_context():
+        token = create_access_token(identity=str(aluno.user.id))
+    # Senha trocada depois de emitido: o token foi revogado.
+    aluno.user.senha_alterada_em = datetime.now(UTC) + timedelta(seconds=5)
+    _db.session.commit()
+    with app.test_request_context(
+        ME, headers={"Authorization": f"Bearer {token}"}, environ_base={"REMOTE_ADDR": "10.0.0.9"}
+    ):
+        assert limiter._key_func() == f"ip:{hash_key('10.0.0.9')}"
+
+
+@pytest.mark.integration
+def test_token_valido_conta_pelo_usuario(app, aluno):
+    with app.app_context():
+        token = create_access_token(identity=str(aluno.user.id))
+    with app.test_request_context(ME, headers={"Authorization": f"Bearer {token}"}):
+        assert limiter._key_func() == f"user:{aluno.user.id}"

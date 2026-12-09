@@ -1,6 +1,6 @@
+from buska_core.schemas import BaseSchema
 from marshmallow import fields, validate
 
-from app.schemas.common import BaseSchema
 from app.schemas.endereco_schema import EnderecoMoradiaInputSchema
 from app.schemas.validators import validate_optional_cpf, validate_optional_phone
 
@@ -45,7 +45,9 @@ class ConviteValidarPinRequestSchema(BaseSchema):
 
 class ConviteAceiteRequestSchema(BaseSchema):
     pin = fields.String(required=True, validate=validate.Length(min=1, max=20))
-    senha = fields.String(required=True, load_only=True, validate=validate.Length(min=1))
+    senha = fields.String(
+        required=True, load_only=True, validate=validate.Length(min=1), metadata={"strip": True}
+    )
     cpf = fields.String(required=True, validate=validate.Length(min=1))
     data_nascimento = fields.Date(required=True, format="%Y-%m-%d")
     aceite_termos = fields.Boolean(required=True)

@@ -8,9 +8,9 @@ deve refletir apenas o seu próprio registro.
 """
 
 import pytest
+from buska_core.testing import Actor, AuthenticatedClient
 from flask_jwt_extended import create_access_token
 
-from tests.conftest import Actor, AuthenticatedClient
 from tests.factories.geo_factory import PontoFactory
 from tests.factories.rota_factory import RotaAlunoFactory
 from tests.factories.user_factory import AlunoFactory

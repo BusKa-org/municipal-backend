@@ -61,6 +61,7 @@ services:
 
   api:
     image: ${API_IMAGE:-buska-backend:loadtest}
+    # vendor/ must hold the buska-core wheel: run `make fetch-buska-core` first.
     build:
       context: .
       dockerfile: Dockerfile
@@ -89,6 +90,8 @@ services:
       MAIL_USERNAME: "loadtest@example.invalid"
       MAIL_PASSWORD: "unused"
       CORS_ORIGINS: "http://localhost"
+      # Required when FLASK_ENV=production (app/core/config.py); no e-mail is ever sent here.
+      FRONTEND_URL: "http://localhost"
       # Load tests measure capacity, not the limiter: k6 would hit 429 within seconds.
       RATELIMIT_ENABLED: "false"
     volumes:

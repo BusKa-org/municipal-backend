@@ -3,8 +3,9 @@
 import base64
 from typing import Any
 
-from app.core.exceptions import NotFoundError
-from app.core.transaction import transactional
+from buska_core.exceptions import NotFoundError
+from buska_core.transaction import transactional
+
 from app.models.base import db
 from app.models.enum import TipoFeedback
 from app.models.feedback import Feedback
@@ -17,7 +18,7 @@ def create_feedback(user_id: str, payload: dict[str, Any], user_agent: str | Non
     if not user:
         raise NotFoundError("Usuário não encontrado.")
 
-    with transactional():
+    with transactional(db.session):
         feedback = Feedback(
             usuario_id=user.id,
             prefeitura_id=user.prefeitura_id,

@@ -19,7 +19,7 @@ NOVA = "cavalo-lilas-tijolo-87"
 def sem_rede():
     """Nenhum teste daqui consulta a internet nem manda e-mail de verdade."""
     with (
-        patch("app.utils.senha_segura.senha_vazada", return_value=False) as vazada,
+        patch("buska_core.auth.passwords.is_password_breached", return_value=False) as vazada,
         patch("app.services.auth_service.send_email") as email,
     ):
         vazada.email = email
@@ -139,7 +139,9 @@ def test_sessao_antiga_deixa_de_valer_e_o_token_novo_vale(client, app, aluno):
 def test_apaga_links_de_recuperacao_pendentes(aluno, _db):
     _db.session.add(
         PasswordResetToken(
-            user_id=aluno.user.id, token="t" * 20, expires_at=datetime.now(UTC) + timedelta(hours=1)
+            user_id=aluno.user.id,
+            token_hash="t" * 64,
+            expires_at=datetime.now(UTC) + timedelta(hours=1),
         )
     )
     _db.session.commit()
@@ -161,15 +163,18 @@ def test_redefinir_senha_pelo_email_tambem_derruba_as_sessoes(client, app, aluno
     time.sleep(1.1)
     _db.session.add(
         PasswordResetToken(
-            user_id=aluno.user.id, token="r" * 20, expires_at=datetime.now(UTC) + timedelta(hours=1)
+            user_id=aluno.user.id,
+            token_hash=PasswordResetToken.hash_token("r" * 20),
+            expires_at=datetime.now(UTC) + timedelta(hours=1),
         )
     )
     _db.session.commit()
 
-    client.post(
+    redefinida = client.post(
         "/v1/auth/reset-password",
         json={"token": "r" * 20, "new_password": NOVA, "confirm_password": NOVA},
     )
+    assert redefinida.status_code == 200
 
     r = client.get("/v1/notificacoes", headers={"Authorization": f"Bearer {antigo}"})
     assert r.status_code == 401

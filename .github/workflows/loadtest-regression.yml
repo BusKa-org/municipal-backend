@@ -45,6 +45,12 @@ jobs:
           python-version: ${{ env.PYTHON_VERSION }}
           enable-cache: true
 
+      - name: "Fetch buska-core"
+        uses: BusKa-org/buska-core/.github/actions/fetch-buska-core@v0.4.1
+        with:
+          app-client-id: ${{ secrets.BUSKA_CORE_APP_CLIENT_ID }}
+          app-private-key: ${{ secrets.BUSKA_CORE_APP_PRIVATE_KEY }}
+
       - name: "Install dependencies"
         run: uv sync --frozen --dev
 

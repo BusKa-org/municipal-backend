@@ -12,13 +12,14 @@ import uuid
 from datetime import date, timedelta
 
 import pytest
-from sqlalchemy.exc import DataError
-
-from app.core.exceptions import (
+from buska_core.exceptions import (
     ForbiddenError,
     NotFoundError,
     ValidationError,
 )
+from sqlalchemy.exc import DataError
+
+from app import create_app
 from app.models.enum import StatusViagem
 from app.models.notificacao import Notificacao
 from app.models.rota import RotaAluno
@@ -508,7 +509,7 @@ def test_marcar_lida_erro_no_commit_nao_vaza_texto_do_driver(_db, aluno, monkeyp
     def falha_generica():
         raise RuntimeError("boom do driver")
 
-    monkeypatch.setattr(notificacao_service.db.session, "commit", falha_generica)
+    monkeypatch.setattr(_db.session(), "commit", falha_generica)
 
     with pytest.raises(RuntimeError):
         NotificacaoService.marcar_lida(str(aluno.user.id), str(notificacao.id))
@@ -549,14 +550,13 @@ def test_viagem_iniciada_convida_os_inscritos_que_nao_confirmaram(
 
 
 def test_viagem_iniciada_persiste_as_notificacoes(_db, aluno, viagem_futura_iniciada_com_motorista):
-    # O rollback depois da chamada separa commit de objeto só pendente na
-    # sessão: sem commit, o autoflush faria a query passar do mesmo jeito.
+    # Só savepoint: quem chama (`controlar_viagem`) faz o commit junto com o início da viagem.
     _confirmacao(_db, viagem_futura_iniciada_com_motorista.id, aluno.user.id, True)
 
     NotificacaoService.notificar_alunos_viagem_iniciada(
         str(viagem_futura_iniciada_com_motorista.id)
     )
-    _db.session.rollback()
+    _db.session.commit()
 
     assert _titulos_de(aluno.user.id) == ["🚌 Viagem Iniciada!"]
 
@@ -600,10 +600,11 @@ def test_viagem_iniciada_engole_a_falha_e_nao_propaga(
     """
     _confirmacao(_db, viagem_futura_iniciada_com_motorista.id, aluno.user.id, True)
 
-    def falha_generica():
+    def falha_generica(*args, **kwargs):
         raise RuntimeError("boom do driver")
 
-    monkeypatch.setattr(notificacao_service.db.session, "commit", falha_generica)
+    # A função não faz mais commit (só savepoint): a falha tem de vir de dentro dela.
+    monkeypatch.setattr(NotificacaoService, "_criar_notificacao_interna", falha_generica)
 
     assert (
         NotificacaoService.notificar_alunos_viagem_iniciada(
@@ -613,54 +614,63 @@ def test_viagem_iniciada_engole_a_falha_e_nao_propaga(
     )
 
 
-# ─── _criar_notificacao_interna: guarda do push ─────────────────────────────
+# ─── _criar_notificacao_interna: push ───────────────────────────────────────
 
 
-def test_push_so_e_tentado_quando_ha_fcm_token(_db, aluno, monkeypatch):
-    # Sem `fcm_token` o Firebase nunca é chamado. É o que mantém a suíte
-    # offline sem precisar de mock do SDK.
-    chamadas = []
-    monkeypatch.setattr(notificacao_service.messaging, "send", lambda m: chamadas.append(m) or "id")
-
+def test_push_so_e_tentado_quando_ha_fcm_token(_db, aluno, push):
     NotificacaoService._criar_notificacao_interna(str(aluno.user.id), "t", "m")
     _db.session.commit()
 
-    assert chamadas == []
+    assert push.enviados == []
 
 
-def test_push_e_enviado_quando_o_usuario_tem_fcm_token(_db, aluno, monkeypatch):
-    # Com token, o SDK é chamado uma vez, com título e corpo da notificação.
+def test_push_sai_so_depois_do_commit(_db, aluno, push):
     aluno.user.fcm_token = "token-de-teste"
     _db.session.commit()
-    enviadas = []
-    monkeypatch.setattr(
-        notificacao_service.messaging, "send", lambda m: enviadas.append(m) or "msg-id"
-    )
 
     NotificacaoService._criar_notificacao_interna(str(aluno.user.id), "Título", "Corpo")
+    assert push.enviados == []
+
+    _db.session.commit()
+    assert push.enviados == [("token-de-teste", "Título", "Corpo")]
+
+
+def test_push_nao_sai_se_a_gravacao_falhar(_db, aluno, gestor, rota, push, monkeypatch):
+    aluno.user.fcm_token = "token-de-teste"
+    _db.session.add(RotaAluno(rota_id=rota.id, aluno_id=aluno.user.id))
     _db.session.commit()
 
-    assert len(enviadas) == 1
-    assert enviadas[0].token == "token-de-teste"
-    assert enviadas[0].notification.title == "Título"
-    assert enviadas[0].notification.body == "Corpo"
+    def falha_generica():
+        raise RuntimeError("boom do driver")
+
+    monkeypatch.setattr(notificacao_service.db.session, "commit", falha_generica)
+    with pytest.raises(RuntimeError):
+        NotificacaoService.notificar_por_gestor(
+            str(gestor.user.id), {"titulo": "T", "mensagem": "M", "rota_id": str(rota.id)}
+        )
+
+    assert push.enviados == []
 
 
-def test_falha_do_push_nao_impede_a_notificacao_interna(_db, aluno, monkeypatch):
-    # O envio fica dentro de try/except: o registro no banco sobrevive a uma
-    # queda do Firebase.
+def test_falha_do_push_nao_impede_a_notificacao_interna(_db, aluno, push, monkeypatch):
     aluno.user.fcm_token = "token-de-teste"
     _db.session.commit()
 
-    def push_quebrado(_mensagem):
+    def push_quebrado(*_):
         raise RuntimeError("firebase fora do ar")
 
-    monkeypatch.setattr(notificacao_service.messaging, "send", push_quebrado)
+    monkeypatch.setattr(push, "send", push_quebrado)
 
     NotificacaoService._criar_notificacao_interna(str(aluno.user.id), "Sobrevive", "m")
     _db.session.commit()
 
     assert _titulos_de(aluno.user.id) == ["Sobrevive"]
+
+
+def test_push_de_dados_usa_o_ttl_do_settings(monkeypatch):
+    # Valor fora do padrão (30): prova que o create_app repassa o settings ao sender.
+    monkeypatch.setenv("PUSH_DATA_TTL_SECONDS", "45")
+    assert create_app().extensions["push_sender"].data_ttl == timedelta(seconds=45)
 
 
 def test_viagem_finalizada_nao_e_condicao_para_notificar_inicio(
