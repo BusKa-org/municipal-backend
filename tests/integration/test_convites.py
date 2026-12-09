@@ -4,6 +4,7 @@ from datetime import UTC, date, datetime, timedelta
 from unittest.mock import patch
 
 import pytest
+from buska_core import invites
 
 from app.models.convite import ACEITO, CANCELADO, ENVIADO, EXPIRADO, PENDENTE, Convite
 from app.models.enum import TipoInstituicao, UserStatus
@@ -34,7 +35,7 @@ def _lote(gestor, convites):
 
 def _enviar(_db, convite):
     """Faz o que o job de envio faz: gera link e PIN e marca ENVIADO."""
-    token, pin = convite_service.gerar_token_e_pin(convite)
+    token, pin = invites.issue_credentials(convite, convite_service.convite_settings())
     convite.status = ENVIADO
     _db.session.commit()
     return token, pin
