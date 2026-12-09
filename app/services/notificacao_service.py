@@ -147,6 +147,8 @@ class NotificacaoService:
         convidados a confirmar a presença."""
         # Savepoint, não commit: quem chama (`controlar_viagem`) faz o commit, e uma falha
         # aqui desfaz só os avisos, nunca o início da viagem.
+        # Flush fora do try: o begin_nested faria esse flush e engoliria um erro da viagem.
+        db.session.flush()
         try:
             with db.session.begin_nested():
                 confirmados = AlunosConfirmados.query.filter_by(
