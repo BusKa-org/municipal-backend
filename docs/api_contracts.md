@@ -15,12 +15,12 @@ Counting key depends on the route:
   would block whole classes and let one person lock everyone out. The key is
   the `email` from the JSON body, trimmed and lowercased. A body without a
   valid e-mail (missing, not a string, no `@`, over 254 chars, not JSON)
-  counts in one shared `sem-email` bucket; those requests fail validation
+  counts in one shared `no-email` bucket; those requests fail validation
   anyway. Known trade-off: anyone can use up a victim's e-mail bucket and block
   that one user's login for up to a minute.
 - `POST /v1/auth/reset-password`: the JSON body's `email` if it has one,
   otherwise the JSON body's `token` (never the query string or a form). No
-  token: one shared `sem-token` bucket.
+  token: one shared `no-token` bucket.
 - `GET`/`POST /v1/alunos/guardian-consent/<token>`: the token in the URL.
 - Every other route (`change-password`, real-time GPS and the default limit):
   the JWT identity when the request has a valid token, otherwise the connection
