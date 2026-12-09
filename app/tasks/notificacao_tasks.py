@@ -147,7 +147,7 @@ def verificar_viagens_10min(agora: datetime | None = None):
 
             viagem.aviso_10min_enviado = True
 
-            # Grava por viagem: uma falha não desfaz o aviso (já enviado por push) das outras.
+            # Grava por viagem: uma falha não desfaz o aviso das outras (o push só sai no commit).
             try:
                 db.session.commit()
             except Exception as e:
