@@ -1,8 +1,9 @@
 """Convites de cadastro de aluno: o gestor pré-cadastra, o aluno conclui pelo link e PIN."""
 
 import os
+from copy import copy
 from datetime import UTC, date, datetime
-from functools import partial
+from functools import cache, partial
 from typing import Any
 
 from buska_core import invites
@@ -52,10 +53,17 @@ ENDERECO_CAMPOS = {
 }
 
 
+@cache
+def _settings_base() -> Settings:
+    # Uma leitura só do ambiente: Settings() loga avisos de config a cada instância.
+    return Settings()
+
+
 def convite_settings() -> Settings:
-    """Lido a cada uso, como antes: FRONTEND_URL e o segredo do PIN vêm do app.config."""
-    settings = Settings()
+    """FRONTEND_URL, segredo do PIN e modo dev seguem o app.config e o ambiente, como antes."""
+    settings = copy(_settings_base())
     settings.FRONTEND_URL = current_app.config.get("FRONTEND_URL") or ""
+    settings.DEBUG = os.getenv("FLASK_ENV", "development") == "development"
     # Sem INVITE_PIN_SECRET o HMAC do PIN segue com JWT_SECRET_KEY: convites abertos valem.
     settings.INVITE_PIN_SECRET = (
         os.getenv("INVITE_PIN_SECRET") or current_app.config["JWT_SECRET_KEY"]
@@ -259,7 +267,13 @@ def listar_convites(gestor_id: str, status: str | None = None) -> list[Convite]:
 
 
 def _convite_da_prefeitura(gestor, convite_id: str) -> Convite:
-    convite = db.session.get(Convite, validate_uuid(convite_id, "Convite"))
+    # Travado como no aceite do core: reenviar/cancelar não sobrescrevem um aceite simultâneo.
+    convite = db.session.get(
+        Convite,
+        validate_uuid(convite_id, "Convite"),
+        with_for_update=True,
+        populate_existing=True,
+    )
     if convite is None or convite.prefeitura_id != gestor.prefeitura_id:
         raise NotFoundError("Convite não encontrado")
     return convite
@@ -305,7 +319,7 @@ def validar_pin(token: str, pin: str) -> dict[str, Any]:
     """Só depois do PIN correto devolve os dados do convite e os termos de uso."""
     convite = invites.verify_pin(db.session, Convite, token, pin, convite_settings())
 
-    return {
+    resposta: dict[str, Any] = {
         "nome": convite.nome,
         "email": convite.email,
         "telefone": convite.telefone,
@@ -317,6 +331,8 @@ def validar_pin(token: str, pin: str) -> dict[str, Any]:
         "termos_versao": TERMOS_DE_USO_VERSAO,
         "termos_texto": TERMOS_DE_USO_TEXTO,
     }
+    db.session.rollback()  # só leitura: solta a trava FOR UPDATE do verify_pin
+    return resposta
 
 
 def _criar_aluno(convite: Convite, dados: dict[str, Any]) -> tuple[Aluno, str]:
