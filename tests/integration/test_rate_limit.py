@@ -1,4 +1,5 @@
 import uuid
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from buska_core.ratelimit import client_key, email_key, email_or_token_key, hash_key, token_key
@@ -210,3 +211,24 @@ def test_health_e_ready_ficam_fora_do_limite(limitado):
 def test_limitador_desligado_na_suite(client):
     for _ in range(5):
         assert client.post(RESET, json={}).status_code == 400
+
+
+@pytest.mark.integration
+def test_token_revogado_conta_pelo_ip(app, aluno, _db):
+    with app.app_context():
+        token = create_access_token(identity=str(aluno.user.id))
+    # Senha trocada depois de emitido: o token foi revogado.
+    aluno.user.senha_alterada_em = datetime.now(UTC) + timedelta(seconds=5)
+    _db.session.commit()
+    with app.test_request_context(
+        ME, headers={"Authorization": f"Bearer {token}"}, environ_base={"REMOTE_ADDR": "10.0.0.9"}
+    ):
+        assert limiter._key_func() == f"ip:{hash_key('10.0.0.9')}"
+
+
+@pytest.mark.integration
+def test_token_valido_conta_pelo_usuario(app, aluno):
+    with app.app_context():
+        token = create_access_token(identity=str(aluno.user.id))
+    with app.test_request_context(ME, headers={"Authorization": f"Bearer {token}"}):
+        assert limiter._key_func() == f"user:{aluno.user.id}"

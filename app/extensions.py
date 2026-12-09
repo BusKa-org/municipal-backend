@@ -1,5 +1,8 @@
 """Flask extensions module to prevent circular imports."""
 
+from typing import Any
+
+from buska_core.error_handlers import issued_before_password_change
 from buska_core.logging import AuditLogger
 from buska_core.ratelimit import (
     RateLimiter,
@@ -10,10 +13,22 @@ from buska_core.ratelimit import (
 )
 from flask_apscheduler import APScheduler
 
+from app.models.base import db
+from app.models.user import User
+
 scheduler = APScheduler()
 audit_logger = AuditLogger()
 
-limiter = RateLimiter()
+
+def _senha_alterada_em(user_id: Any) -> Any:
+    """Token emitido antes da última troca de senha não vale mais."""
+    return db.session.query(User.senha_alterada_em).filter(User.id == user_id).scalar()
+
+
+token_revogado = issued_before_password_change(_senha_alterada_em)
+
+# Token revogado conta pelo IP: quem tem um token vazado não esgota o limite do dono.
+limiter = RateLimiter(is_revoked=token_revogado)
 
 limite_auth_por_email = limiter.limit(
     config_limit("RATELIMIT_AUTH"), key_func=email_key, per_method=True
