@@ -59,6 +59,26 @@ def app():
     return app
 
 
+class PushFalso:
+    """Troca o FcmPushSender: guarda o que seria enviado ao Firebase."""
+
+    def __init__(self):
+        self.enviados = []
+
+    def send(self, token, title, body):
+        self.enviados.append((token, title, body))
+
+    def send_data(self, token, data, collapse_key):
+        self.enviados.append((token, data, collapse_key))
+
+
+@pytest.fixture()
+def push(app, monkeypatch):
+    falso = PushFalso()
+    monkeypatch.setitem(app.extensions, "push_sender", falso)
+    return falso
+
+
 @pytest.fixture()
 def _db(app):
     with app.app_context():
