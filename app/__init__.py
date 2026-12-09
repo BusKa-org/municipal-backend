@@ -23,7 +23,10 @@ from app.utils.scheduler_setup import init_scheduler
 
 from .api.controllers.aluno_controller import api as alunos_ns
 from .api.controllers.auth_controller import api as auth_ns
+from .api.controllers.cep_controller import api as cep_ns
+from .api.controllers.convite_controller import api as convites_ns
 from .api.controllers.dashboard_controller import api as dashboard_ns
+from .api.controllers.feedback_controller import api as feedback_ns
 from .api.controllers.instituicao_controller import api as inst_ns
 from .api.controllers.notificacao_controller import api as notificacoes_ns
 from .api.controllers.ocorrencia_controller import api as ocorrencias_ns
@@ -31,6 +34,7 @@ from .api.controllers.onibus_controller import api as onibus_ns
 from .api.controllers.pontos_controller import api as pontos_ns
 from .api.controllers.rotas_controller import api as rotas_ns
 from .api.controllers.routing_controller import api as routing_ns
+from .api.controllers.telemetria_controller import api as telemetria_ns
 from .api.controllers.user_controller import api as user_ns
 from .api.controllers.viagens_controller import api as viagem_ns
 from .core.config import Settings
@@ -113,6 +117,10 @@ NAMESPACES = (
     (alunos_ns, "/v1/alunos"),
     (ocorrencias_ns, "/v1/ocorrencias"),
     (dashboard_ns, "/v1/dashboard"),
+    (feedback_ns, "/v1/feedback"),
+    (telemetria_ns, "/v1/telemetria"),
+    (convites_ns, "/v1/convites"),
+    (cep_ns, "/v1/cep"),
 )
 
 
@@ -142,6 +150,13 @@ def configure_app(app: Flask, settings: Settings) -> None:
     app.config["JWT_SECRET_KEY"] = settings.JWT_SECRET_KEY
     app.config["JWT_ACCESS_TOKEN_EXPIRES"] = timedelta(hours=settings.JWT_EXPIRES_HOURS)
     app.config["DEBUG"] = settings.DEBUG
+
+    # O app manda o token no cabeçalho Authorization. O site recebe o mesmo token em
+    # cookie httpOnly (o JavaScript não lê), com CSRF duplo e SameSite Strict.
+    app.config["JWT_TOKEN_LOCATION"] = ["headers", "cookies"]
+    app.config["JWT_COOKIE_SECURE"] = not settings.DEBUG
+    app.config["JWT_COOKIE_SAMESITE"] = "Strict"
+    app.config["JWT_COOKIE_CSRF_PROTECT"] = True
 
     # O flask_restx captura as exceções levantadas dentro dos Resources e
     # responde 500 genérico por conta própria; ele só delega para os
@@ -205,7 +220,7 @@ def register_extensions(app: Flask, settings: Settings) -> None:
         app,
         origins=settings.CORS_ORIGINS,
         supports_credentials=True,
-        allow_headers=["Content-Type", "Authorization"],
+        allow_headers=["Content-Type", "Authorization", "X-CSRF-TOKEN", "X-Sessao-Cookie"],
         methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
         expose_headers=[
             "Retry-After",

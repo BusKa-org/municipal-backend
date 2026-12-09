@@ -279,24 +279,74 @@ def test_notificar_grava_corpo_e_data_de_envio(_db, gestor, rota, aluno):
 # ─── notificar_por_gestor: falhas conhecidas ────────────────────────────────
 
 
-def test_notificar_gestor_de_outra_prefeitura_alcanca_rota_alheia(_db, other_gestor, rota, aluno):
-    """
-    CARACTERIZAÇÃO DE FALHA CONHECIDA (não corrigida aqui).
-
-    O guarda só checa o papel. Nada compara a prefeitura do gestor com a da
-    rota, então um gestor manda comunicado para os alunos de qualquer
-    prefeitura.
-    """
+def test_notificar_gestor_de_outra_prefeitura_nao_alcanca_rota_alheia(
+    _db, other_gestor, rota, aluno
+):
     _db.session.add(RotaAluno(rota_id=rota.id, aluno_id=aluno.user.id))
     _db.session.commit()
 
-    resultado = NotificacaoService.notificar_por_gestor(
-        str(other_gestor.user.id),
-        {"titulo": "Invasivo", "mensagem": "m", "rota_id": str(rota.id)},
+    with pytest.raises(NotFoundError):
+        NotificacaoService.notificar_por_gestor(
+            str(other_gestor.user.id),
+            {"titulo": "Invasivo", "mensagem": "m", "rota_id": str(rota.id)},
+        )
+
+    assert _titulos_de(aluno.user.id) == []
+
+
+def test_notificar_gestor_de_outra_prefeitura_nao_alcanca_viagem_alheia(
+    _db, other_gestor, aluno, viagem_futura_agendada_com_motorista
+):
+    _confirmacao(_db, viagem_futura_agendada_com_motorista.id, aluno.user.id, True)
+
+    with pytest.raises(NotFoundError):
+        NotificacaoService.notificar_por_gestor(
+            str(other_gestor.user.id),
+            {
+                "titulo": "Invasivo",
+                "mensagem": "m",
+                "viagem_id": str(viagem_futura_agendada_com_motorista.id),
+            },
+        )
+
+    assert _titulos_de(aluno.user.id) == []
+
+
+def test_notificar_rota_da_prefeitura_chega_a_aluno_de_outra_prefeitura(
+    _db, gestor, rota, other_aluno
+):
+    # Multi-tenant: o gestor pode permitir que aluno de outra prefeitura use a rota dele.
+    # O que vale é a prefeitura da rota, não a do aluno inscrito.
+    _db.session.add(RotaAluno(rota_id=rota.id, aluno_id=other_aluno.user.id))
+    _db.session.commit()
+
+    NotificacaoService.notificar_por_gestor(
+        str(gestor.user.id), {"titulo": "Aviso", "mensagem": "m", "rota_id": str(rota.id)}
     )
 
-    assert resultado == {"message": "Notificação enviada para 1 aluno(s) com sucesso."}
-    assert _titulos_de(aluno.user.id) == ["Invasivo"]
+    assert _titulos_de(other_aluno.user.id) == ["Aviso"]
+
+
+def test_notificar_motorista_nao_amplia_o_publico_com_rota_id(
+    _db, motorista, rota, aluno, other_aluno, viagem_futura_iniciada_com_motorista
+):
+    # rota_id é ignorado para motorista: só chega a quem confirmou a própria viagem.
+    _db.session.add(RotaAluno(rota_id=rota.id, aluno_id=aluno.user.id))
+    _db.session.commit()
+    _confirmacao(_db, viagem_futura_iniciada_com_motorista.id, other_aluno.user.id, True)
+
+    NotificacaoService.notificar_por_gestor(
+        str(motorista.user.id),
+        {
+            "titulo": "Aviso",
+            "mensagem": "m",
+            "rota_id": str(rota.id),
+            "viagem_id": str(viagem_futura_iniciada_com_motorista.id),
+        },
+    )
+
+    assert _titulos_de(aluno.user.id) == []
+    assert _titulos_de(other_aluno.user.id) == ["Aviso"]
 
 
 def test_notificar_rota_id_malformado_estoura_no_banco(_db, gestor):
@@ -418,6 +468,39 @@ def test_marcar_lida_de_outro_usuario_404_e_nao_403(_db, aluno, other_aluno):
     assert alheia.enviada is False
 
 
+def test_excluir_remove_a_notificacao(_db, aluno):
+    notificacao = _notificacao(_db, aluno.user.id)
+    notificacao_id = notificacao.id
+
+    resultado = NotificacaoService.excluir(str(aluno.user.id), str(notificacao_id))
+
+    assert resultado == {"message": "Notificação excluída."}
+    assert _db.session.get(Notificacao, notificacao_id) is None
+
+
+def test_excluir_de_outro_usuario_404_e_mantem_a_notificacao(_db, aluno, other_aluno):
+    alheia = _notificacao(_db, other_aluno.user.id)
+
+    with pytest.raises(NotFoundError):
+        NotificacaoService.excluir(str(aluno.user.id), str(alheia.id))
+
+    assert _db.session.get(Notificacao, alheia.id) is not None
+
+
+def test_excluir_todas_so_apaga_as_do_proprio_usuario(_db, aluno, other_aluno):
+    minha1 = _notificacao(_db, aluno.user.id)
+    minha2 = _notificacao(_db, aluno.user.id)
+    alheia = _notificacao(_db, other_aluno.user.id)
+    ids = [minha1.id, minha2.id, alheia.id]
+
+    resultado = NotificacaoService.excluir_todas(str(aluno.user.id))
+
+    assert resultado == {"message": "Notificações excluídas."}
+    assert _db.session.get(Notificacao, ids[0]) is None
+    assert _db.session.get(Notificacao, ids[1]) is None
+    assert _db.session.get(Notificacao, ids[2]) is not None
+
+
 def test_marcar_lida_erro_no_commit_nao_vaza_texto_do_driver(_db, aluno, monkeypatch):
     """Corrigido: mesma troca do `notificar_por_gestor`."""
     notificacao = _notificacao(_db, aluno.user.id)
@@ -446,6 +529,23 @@ def test_viagem_iniciada_notifica_so_os_confirmados(
 
     assert _titulos_de(aluno.user.id) == ["🚌 Viagem Iniciada!"]
     assert _titulos_de(other_aluno.user.id) == []
+
+
+def test_viagem_iniciada_convida_os_inscritos_que_nao_confirmaram(
+    _db, aluno, other_aluno, rota, rota_aluno, viagem_futura_iniciada_com_motorista
+):
+    _db.session.add(RotaAluno(rota_id=rota.id, aluno_id=other_aluno.user.id))
+    _db.session.commit()
+    _confirmacao(_db, viagem_futura_iniciada_com_motorista.id, aluno.user.id, True)
+
+    NotificacaoService.notificar_alunos_viagem_iniciada(
+        str(viagem_futura_iniciada_com_motorista.id)
+    )
+
+    assert _titulos_de(aluno.user.id) == ["🚌 Viagem Iniciada!"]
+    assert _titulos_de(other_aluno.user.id) == ["🚌 O ônibus saiu"]
+    convite = Notificacao.query.filter_by(usuario_id=other_aluno.user.id).one()
+    assert "Confirme a sua presença" in convite.mensagem
 
 
 def test_viagem_iniciada_persiste_as_notificacoes(_db, aluno, viagem_futura_iniciada_com_motorista):

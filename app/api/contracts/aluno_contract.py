@@ -19,6 +19,19 @@ def register_models(api):
         },
     )
 
+    endereco_moradia = api.model(
+        "EnderecoMoradia",
+        {
+            "logradouro": fields.String(required=True, description="Logradouro"),
+            "numero": fields.String(required=True, description="Número"),
+            "bairro": fields.String(required=True, description="Bairro"),
+            "cidade": fields.String(required=True, description="Cidade"),
+            "estado": fields.String(required=True, description="Estado (UF)"),
+            "cep": fields.String(description="CEP"),
+            "complemento": fields.String(description="Complemento"),
+        },
+    )
+
     aluno_provision_account_request = api.model(
         "AlunoProvisionAccountRequest",
         {
@@ -38,7 +51,7 @@ def register_models(api):
             "password": fields.String(required=True, description="Senha"),
             "cpf": fields.String(required=True, description="CPF"),
             "telefone": fields.String(required=False, description="Telefone"),
-            "matricula": fields.String(required=True, description="Matrícula escolar"),
+            "matricula": fields.String(required=False, description="Matrícula escolar (opcional)"),
             "instituicao_id": fields.String(required=True, description="UUID da instituição"),
             "data_nascimento": fields.String(
                 required=True, description="Data de nascimento (YYYY-MM-DD)"
@@ -61,6 +74,7 @@ def register_models(api):
             "nome_responsavel": fields.String(required=False, description="Nome do responsável"),
             "cpf_responsavel": fields.String(required=False, description="CPF do responsável"),
             "endereco_casa": fields.Nested(endereco_input, required=False),
+            "endereco": fields.Nested(endereco_moradia, required=False),
         },
     )
 
@@ -75,6 +89,9 @@ def register_models(api):
             "matricula": fields.String(description="Matrícula"),
             "escola": fields.String(description="Nome da escola"),
             "instituicao_id": fields.String(description="UUID da instituição"),
+            "instituicao_ids": fields.List(
+                fields.String, description="Todas as instituições (a primeira é a principal)"
+            ),
             "status": fields.String(
                 description="Status (PENDING_SIGNUP, PENDING_APPROVAL, ACTIVE, DISABLED)"
             ),
@@ -86,6 +103,9 @@ def register_models(api):
             "cpf_responsavel": fields.String(description="CPF do responsável"),
             "guardian_consented_at": fields.DateTime(
                 description="Data/hora do consentimento do responsável"
+            ),
+            "endereco": fields.Nested(
+                endereco_moradia, allow_null=True, description="Endereço de moradia ou null"
             ),
         },
     )

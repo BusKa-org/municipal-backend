@@ -7,11 +7,12 @@ from typing import Any
 
 import pytest
 from flask_jwt_extended import create_access_token
-from sqlalchemy import event
+from sqlalchemy import event, text
 
 from app import create_app
 from app.models.base import db
-from app.models.enum import DiaDaSemana, StatusViagem, UserStatus
+from app.models.enum import DiaDaSemana, SentidoViagem, StatusViagem, TipoInstituicao, UserStatus
+from app.models.geo import Instituicao, Ponto
 from tests.factories.geo_factory import PontoFactory
 from tests.factories.onibus_factory import OnibusFactory
 from tests.factories.prefeitura_factory import PrefeituraFactory
@@ -182,6 +183,10 @@ def app():
 def _db(app):
     with app.app_context():
         _exigir_banco_de_teste(db.engine)
+        # A busca de instituições usa estas extensões (a migração cria no banco real).
+        db.session.execute(text("CREATE EXTENSION IF NOT EXISTS unaccent"))
+        db.session.execute(text("CREATE EXTENSION IF NOT EXISTS pg_trgm"))
+        db.session.commit()
         db.create_all()
         yield db
         db.session.remove()
@@ -246,6 +251,33 @@ def aluno(client, app, _db, prefeitura):
 
     headers = {"Authorization": f"Bearer {token}"}
     return Actor(user=u, headers=headers, client=AuthenticatedClient(client, headers))
+
+
+@pytest.fixture()
+def ponto_instituicao(_db, prefeitura):
+    p = Ponto(prefeitura_id=prefeitura.id, latitude=-7.3, longitude=-35.7, apelido="Escola")
+    _db.session.add(p)
+    _db.session.commit()
+    return p
+
+
+@pytest.fixture()
+def aluno_com_instituicao(_db, prefeitura, aluno, ponto_instituicao):
+    """O mesmo `aluno`, agora estudando numa instituição que tem ponto de parada."""
+    inst = Instituicao(
+        fonte="MANUAL",
+        codigo_externo="INST-CONFTEST",
+        nome="Escola Conftest",
+        tipo=TipoInstituicao.ESCOLA_PUBLICA,
+        uf="PB",
+        prefeitura_id=prefeitura.id,
+        ponto_id=ponto_instituicao.id,
+    )
+    _db.session.add(inst)
+    _db.session.flush()
+    aluno.user.instituicao_id = inst.id
+    _db.session.commit()
+    return aluno
 
 
 @pytest.fixture()
@@ -332,7 +364,7 @@ def rota(_db, prefeitura, motorista, onibus):
 
 @pytest.fixture()
 def horario_rota(_db, rota):
-    h = HorarioRotaFactory(rota_id=rota.id)
+    h = HorarioRotaFactory(rota_id=rota.id, sentido=SentidoViagem.IDA)
     _db.session.add(h)
     _db.session.commit()
     return h
@@ -375,6 +407,19 @@ def viagem_futura_agendada_com_motorista(_db, horario_rota, motorista):
     v = ViagemFactory(
         horario_rota_id=horario_rota.id,
         data=date.today() + timedelta(days=7),
+        status=StatusViagem.AGENDADA,
+        motorista_id=motorista.user.id,
+    )
+    _db.session.add(v)
+    _db.session.commit()
+    return v
+
+
+@pytest.fixture()
+def viagem_hoje_agendada_com_motorista(_db, horario_rota, motorista):
+    v = ViagemFactory(
+        horario_rota_id=horario_rota.id,
+        data=date.today(),
         status=StatusViagem.AGENDADA,
         motorista_id=motorista.user.id,
     )

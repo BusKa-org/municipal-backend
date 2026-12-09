@@ -20,7 +20,14 @@ ENV_OBRIGATORIAS = [
     "MAIL_SERVER",
 ]
 
-JOBS_ESPERADOS = {"job_24h", "job_10min", "job_viagens_semanais"}
+JOBS_ESPERADOS = {
+    "job_24h",
+    "job_10min",
+    "job_viagens_semanais",
+    "job_convites",
+    "job_expirar_viagens",
+    "job_viagens_em_andamento",
+}
 
 
 @pytest.fixture()

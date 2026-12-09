@@ -16,13 +16,18 @@ from app.schemas.viagem_schema import (
     MessageResponseSchema,
     ViagemAcaoRequestSchema,
     ViagemAgendaAlunoListResponseSchema,
+    ViagemAgendaQuerySchema,
     ViagemAlunoConfirmacaoResponseSchema,
+    ViagemCancelarRequestSchema,
+    ViagemChegadasRequestSchema,
     ViagemConfirmacaoRequestSchema,
     ViagemCreateRequestSchema,
     ViagemListQuerySchema,
     ViagemListResponseSchema,
     ViagemLoteRequestSchema,
     ViagemLoteResponseSchema,
+    ViagemMinhasQuerySchema,
+    ViagemPontoCreateRequestSchema,
     ViagemResponseSchema,
 )
 from app.services import viagens_service
@@ -42,6 +47,9 @@ viagem_create_request_schema = ViagemCreateRequestSchema()
 viagem_lote_request_schema = ViagemLoteRequestSchema()
 viagem_confirmacao_request_schema = ViagemConfirmacaoRequestSchema()
 viagem_acao_request_schema = ViagemAcaoRequestSchema()
+viagem_ponto_create_request_schema = ViagemPontoCreateRequestSchema()
+viagem_chegadas_request_schema = ViagemChegadasRequestSchema()
+viagem_cancelar_request_schema = ViagemCancelarRequestSchema()
 
 viagem_list_query_schema = ViagemListQuerySchema()
 
@@ -49,6 +57,8 @@ message_response_schema = MessageResponseSchema()
 viagem_lote_response_schema = ViagemLoteResponseSchema()
 viagem_aluno_confirmacao_response_schema = ViagemAlunoConfirmacaoResponseSchema()
 viagem_agenda_aluno_list_response_schema = ViagemAgendaAlunoListResponseSchema()
+viagem_agenda_query_schema = ViagemAgendaQuerySchema()
+viagem_minhas_query_schema = ViagemMinhasQuerySchema()
 
 
 ponto_flat_list_response_schema = PontoFlatListResponseSchema()
@@ -61,7 +71,10 @@ class AlunoAgendaResource(Resource):
     @jwt_required()
     def get(self) -> tuple[dict[str, Any], int]:
         user_id = get_jwt_identity()
-        agenda = viagens_service.get_proximas_viagens_aluno(user_id)
+        filtros = viagem_agenda_query_schema.load(request.args.to_dict())
+        agenda = viagens_service.get_proximas_viagens_aluno(
+            user_id, filtros["limit"], filtros["offset"], filtros["rota_id"]
+        )
         return (
             viagem_agenda_aluno_list_response_schema.dump(list_envelope(agenda)),
             200,
@@ -148,7 +161,15 @@ class MinhasViagensResource(Resource):
     @jwt_required()
     def get(self) -> tuple[dict[str, Any], int]:
         user_id = get_jwt_identity()
-        viagens = viagens_service.list_viagens_motorista(user_id)
+        filtros = viagem_minhas_query_schema.load(request.args.to_dict())
+        viagens = viagens_service.list_viagens_motorista(
+            user_id,
+            filtros["limit"],
+            filtros["offset"],
+            filtros["periodo"],
+            filtros["viagem_id"],
+            filtros["rota_id"],
+        )
         return (
             viagem_list_response_schema.dump(list_envelope(viagens)),
             200,
@@ -169,15 +190,45 @@ class ViagemAcaoResource(Resource):
         return viagem_response_schema.dump(viagem), 200
 
 
+@api.route("/<string:id>/pontos")
+class ViagemPontoNaHoraResource(Resource):
+    @api.doc("adicionar_ponto_na_viagem")
+    @api.expect(models["viagem_ponto_create_request"])
+    @api.response(201, "Created", models["viagem_response"])
+    @jwt_required()
+    def post(self, id: str) -> tuple[dict[str, Any], int]:
+        """(Motorista) Adiciona um ponto só a esta viagem em andamento."""
+        user_id = get_jwt_identity()
+        data = request.get_json(silent=True) or {}
+        payload = viagem_ponto_create_request_schema.load(data)
+        viagem = viagens_service.adicionar_ponto_na_viagem(user_id, id, payload)
+        return viagem_response_schema.dump(viagem), 201
+
+
+@api.route("/<string:id>/pontos-visitados")
+class ViagemChegadasResource(Resource):
+    @api.doc("registrar_chegadas")
+    @api.expect(models["viagem_chegadas_request"])
+    @api.response(200, "Success", models["viagem_chegadas_response"])
+    @jwt_required()
+    def post(self, id: str) -> tuple[dict[str, Any], int]:
+        """(Motorista) Registra as chegadas aos pontos detectadas pelo app, em lote e sem duplicar."""
+        user_id = get_jwt_identity()
+        data = request.get_json(silent=True) or {}
+        payload = viagem_chegadas_request_schema.load(data)
+        return viagens_service.registrar_chegadas(user_id, id, payload["eventos"]), 200
+
+
 @api.route("/<string:id>/cancelar")
 class ViagemCancelarResource(Resource):
     @api.doc("cancelar_viagem")
     @api.response(200, "Trip cancelled successfully")
     @jwt_required()
     def put(self, id: str) -> tuple[dict[str, Any], int]:
-        """Cancela uma viagem agendada e notifica alunos (Gestor)"""
+        """Cancela uma viagem agendada e notifica os envolvidos (Gestor ou o Motorista da viagem)"""
         user_id = get_jwt_identity()
-        result = viagens_service.cancelar_viagem(user_id, id)
+        payload = viagem_cancelar_request_schema.load(request.get_json(silent=True) or {})
+        result = viagens_service.cancelar_viagem(user_id, id, payload["motivo"])
         return result, 200
 
 
