@@ -8,9 +8,9 @@ from buska_core.bootstrap import (
     register_health_routes,
     register_openapi_routes,
 )
-from buska_core.config import Settings
 from buska_core.error_handlers import (
     issued_before_password_change,
+    register_api_error_handlers,
     register_error_handlers,
     register_jwt_handlers,
 )
@@ -26,8 +26,9 @@ from flask import Flask
 from flask_jwt_extended import JWTManager
 from flask_restx import Api
 
+from app.core.config import Settings
 from app.core.sessao_cookie import CABECALHO_COOKIE
-from app.extensions import scheduler
+from app.extensions import limiter, scheduler
 from app.tasks.jobs import registrar_jobs
 
 from .api.controllers.aluno_controller import api as alunos_ns
@@ -76,6 +77,8 @@ def create_app() -> Flask:
 
     register_jwt_handlers(jwt, is_revoked=issued_before_password_change(_senha_alterada_em))
     register_error_handlers(app, payload_hook=manter_aviso_de_servico_externo)
+    # flask-restx responde sozinho as HTTPException dos Resources: o 429 por rota vai nele também.
+    register_api_error_handlers(api)
     register_openapi_routes(app, api)
     register_health_routes(
         app, service_name="buska-backend", ready_check=db.session, environment=settings.ENV
@@ -142,7 +145,17 @@ def register_extensions(app: Flask, settings: Settings) -> None:
         "Application starting", extra={"environment": settings.ENV, "debug": settings.DEBUG}
     )
     # Sessão por cookie exige origens explícitas em CORS_ORIGINS: com "*" o navegador recusa credenciais.
-    init_cors(app, settings, allow_headers=[*DEFAULT_CORS_ALLOW_HEADERS, CABECALHO_COOKIE])
+    init_cors(
+        app,
+        settings,
+        allow_headers=[*DEFAULT_CORS_ALLOW_HEADERS, CABECALHO_COOKIE],
+        expose_headers=[
+            "Retry-After",
+            "X-RateLimit-Limit",
+            "X-RateLimit-Remaining",
+            "X-RateLimit-Reset",
+        ],
+    )
     if settings.CORS_ORIGINS == "*":
         logger.warning(
             "CORS_ORIGINS vazio: o login do site por cookie não funciona. "
@@ -150,6 +163,7 @@ def register_extensions(app: Flask, settings: Settings) -> None:
         )
     db.init_app(app)
     jwt.init_app(app)
+    limiter.init_app(app)
 
 
 def configure_security(app: Flask, settings: Settings) -> None:

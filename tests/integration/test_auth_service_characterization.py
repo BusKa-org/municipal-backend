@@ -270,6 +270,16 @@ def test_reset_request_remove_a_barra_final_da_base_url(_db, aluno, emails_envia
     assert "buska///redefinir" not in emails_enviados[0]["body_plain"]
 
 
+def test_reset_request_escapa_o_nome_no_html(_db, aluno, emails_enviados):
+    aluno.user.nome = "<b>Ana</b>"
+    _db.session.commit()
+
+    request_password_reset(aluno.user.email, "https://app.buska")
+
+    assert "&lt;b&gt;Ana&lt;/b&gt;" in emails_enviados[0]["body_html"]
+    assert "<b>Ana</b>" not in emails_enviados[0]["body_html"]
+
+
 def test_reset_request_novo_pedido_invalida_o_link_anterior(_db, aluno, emails_enviados):
     """Corrigido com o buska-core: um link antigo que vazou não troca mais a senha."""
     request_password_reset(aluno.user.email, "https://app.buska")
@@ -381,9 +391,9 @@ def test_reset_com_usuario_ja_removido_400_e_apaga_o_registro(_db, aluno):
 
 
 def test_forgot_password_monta_link_com_frontend_url_e_nao_com_url_root(
-    _db, app, client, aluno, emails_enviados
+    _db, app, client, aluno, emails_enviados, monkeypatch
 ):
-    app.config["FRONTEND_URL"] = "https://buska.exemplo.test"
+    monkeypatch.setitem(app.config, "FRONTEND_URL", "https://buska.exemplo.test")
     resposta = client.post("/v1/auth/forgot-password", json={"email": aluno.user.email})
 
     assert resposta.status_code == 200
