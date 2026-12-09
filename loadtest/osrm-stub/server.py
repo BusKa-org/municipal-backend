@@ -1,7 +1,7 @@
 """
 Minimal OSRM-compatible stub server for load testing.
 
-BusKá's routing_service.py proxies exactly one OSRM endpoint:
+BusKá's routing proxy (buska_core.routing.OsrmClient) calls exactly one OSRM endpoint:
 
     GET /route/v1/driving/{lng1},{lat1};{lng2},{lat2}?overview=full&geometries=geojson
 

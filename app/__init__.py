@@ -18,6 +18,7 @@ from buska_core.exceptions import AppError
 from buska_core.firebase import init_firebase
 from buska_core.logging import setup_logging, setup_request_id_middleware
 from buska_core.push import FcmPushSender
+from buska_core.routing import OsrmClient
 from buska_core.scheduler import init_scheduler
 from buska_core.security import check_production_security, setup_security_headers
 from dotenv import load_dotenv
@@ -69,6 +70,7 @@ def create_app() -> Flask:
     register_extensions(app, settings)
     init_scheduler(app, scheduler, settings=settings, register_jobs=registrar_jobs)
     configure_security(app, settings)
+    app.extensions["osrm"] = OsrmClient(settings)
 
     api = register_blueprints(app)
 

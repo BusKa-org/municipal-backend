@@ -1,9 +1,12 @@
 """Convites de cadastro: /v1/convites."""
 
+import hashlib
+import hmac
 from datetime import UTC, date, datetime, timedelta
 from unittest.mock import patch
 
 import pytest
+from buska_core import invites
 
 from app.models.convite import ACEITO, CANCELADO, ENVIADO, EXPIRADO, PENDENTE, Convite
 from app.models.enum import TipoInstituicao, UserStatus
@@ -34,7 +37,7 @@ def _lote(gestor, convites):
 
 def _enviar(_db, convite):
     """Faz o que o job de envio faz: gera link e PIN e marca ENVIADO."""
-    token, pin = convite_service.gerar_token_e_pin(convite)
+    token, pin = invites.issue_credentials(convite, convite_service.convite_settings())
     convite.status = ENVIADO
     _db.session.commit()
     return token, pin
@@ -186,6 +189,18 @@ def test_validar_pin_certo_devolve_dados_e_termos(gestor, client, _db):
     assert corpo["email"] == "ana@exemplo.test"
     assert corpo["nome"] == "Ana Souza"
     assert corpo["termos_texto"] == convite_service.TERMOS_DE_USO_TEXTO
+
+
+def test_convite_enviado_antes_do_core_continua_valendo(gestor, client, app, _db):
+    convite, _, _ = _convite_enviado(_db, gestor)
+    # Hashes como o municipal gravava antes: SHA-256 do token, HMAC do PIN com JWT_SECRET_KEY.
+    token, pin = "token-antigo", "123456"
+    chave = app.config["JWT_SECRET_KEY"].encode()
+    convite.token_hash = hashlib.sha256(token.encode()).hexdigest()
+    convite.pin_hash = hmac.new(chave, f"{token}:{pin}".encode(), hashlib.sha256).hexdigest()
+    _db.session.commit()
+    r = client.post(f"/v1/convites/aceite/{token}/validar", json={"pin": pin})
+    assert r.status_code == 200
 
 
 def test_pin_errado_conta_tentativas_e_bloqueia_na_quinta(gestor, client, _db):
