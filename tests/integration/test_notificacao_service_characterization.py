@@ -549,14 +549,13 @@ def test_viagem_iniciada_convida_os_inscritos_que_nao_confirmaram(
 
 
 def test_viagem_iniciada_persiste_as_notificacoes(_db, aluno, viagem_futura_iniciada_com_motorista):
-    # O rollback depois da chamada separa commit de objeto só pendente na
-    # sessão: sem commit, o autoflush faria a query passar do mesmo jeito.
+    # Só savepoint: quem chama (`controlar_viagem`) faz o commit junto com o início da viagem.
     _confirmacao(_db, viagem_futura_iniciada_com_motorista.id, aluno.user.id, True)
 
     NotificacaoService.notificar_alunos_viagem_iniciada(
         str(viagem_futura_iniciada_com_motorista.id)
     )
-    _db.session.rollback()
+    _db.session.commit()
 
     assert _titulos_de(aluno.user.id) == ["🚌 Viagem Iniciada!"]
 

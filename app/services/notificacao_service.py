@@ -206,10 +206,10 @@ class NotificacaoService:
     def notificar_alunos_viagem_iniciada(viagem_id: str) -> None:
         """Avisa a partida: quem confirmou acompanha o trajeto, os demais alunos da rota são
         convidados a confirmar a presença."""
-        # O `except` largo é deliberado: quem chama é `controlar_viagem`, e uma
-        # falha de notificação não pode impedir a viagem de iniciar.
+        # Savepoint, não commit: quem chama (`controlar_viagem`) faz o commit, e uma falha
+        # aqui desfaz só os avisos, nunca o início da viagem.
         try:
-            with transactional(db.session):
+            with db.session.begin_nested():
                 confirmados = AlunosConfirmados.query.filter_by(
                     viagem_id=viagem_id, confirmacao=True
                 ).all()
@@ -244,6 +244,5 @@ class NotificacaoService:
                             ),
                         )
         except Exception as e:
-            logger.error(
-                f"Falha ao orquestrar notificações de início da viagem {viagem_id}: {str(e)}"
-            )
+            # Só o tipo: a mensagem do erro pode trazer dados do aluno.
+            logger.error("Falha ao notificar início da viagem %s: %s", viagem_id, type(e).__name__)
