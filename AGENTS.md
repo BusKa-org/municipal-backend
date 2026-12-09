@@ -45,7 +45,9 @@ Full local setup options: [`README.md`](README.md).
   violates this will be rejected before it reaches GitHub.
 - **Pre-commit runs on every commit**: `black`, `ruff --fix`, `mypy`
   (excludes `migrations/` and `tests/`). `pytest -m "not e2e"` runs once at
-  `git push` (pre-push hook; `pre-commit install` installs both). Don't
+  `git push` (pre-push hook; `pre-commit install` installs both — clones set
+  up before this change must re-run `pre-commit install` to get it). It tests
+  the working tree, so commit or stash local edits before pushing. Don't
   disable or skip a hook to get a commit through; fix what it flagged.
 - **Service layer owns business logic and authorization checks.** Controllers
   parse/validate/serialize only; models are data structure only. See
