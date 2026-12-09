@@ -57,7 +57,7 @@ Full local setup options: [`README.md`](README.md).
   (pinned in `.buska-core-version`, wheel fetched into `vendor/` by
   `make fetch-buska-core`): exceptions, `transactional(db.session)`,
   validation, geo, e-mail, logging, security headers, app bootstrap,
-  scheduler wiring, auth mechanics, model mixins and the pytest plugin.
+  scheduler wiring, auth mechanics, OSRM routing, model mixins and the pytest plugin.
   Keep only municipal-specific code here; generic fixes go to buska-core.
 
 ## Where to look for more
