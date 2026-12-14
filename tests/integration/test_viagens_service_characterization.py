@@ -1416,6 +1416,7 @@ def test_obter_localizacao_sem_gps_devolve_nulos(
         "longitude": None,
         "atualizado_em": None,
         "pontos_visitados": [],
+        "pontos_sem_aluno": [],
     }
 
 
