@@ -546,6 +546,44 @@ def listar_pontos_embarque(user_id: str, viagem_id: str) -> list[dict]:
     return resultado
 
 
+def _resolver_horario(rota: Rota, dia: DiaDaSemana, horario_rota_id: Any) -> HorarioRota:
+    """Horário da rota no dia da semana: o pedido, ou o único que houver.
+
+    Raises: NotFoundError, ValidationError
+    """
+    if horario_rota_id is None:
+        candidatos = (
+            db.session.query(HorarioRota)
+            .join(DiasOperacao)
+            .filter(HorarioRota.rota_id == rota.id, DiasOperacao.dia == dia)
+            .order_by(HorarioRota.horario_saida, HorarioRota.id)
+            .all()
+        )
+        if not candidatos:
+            raise NotFoundError(f"Horário não encontrado para a rota {rota.nome} no dia {dia}")
+        if len(candidatos) > 1:
+            opcoes = [
+                {
+                    "id": str(h.id),
+                    "sentido": h.sentido.value,
+                    "horario_saida": h.horario_saida.strftime("%H:%M"),
+                }
+                for h in candidatos
+            ]
+            raise ValidationError(
+                f"A rota tem {len(candidatos)} horários em {dia.value}; informe horario_rota_id",
+                details={"horarios": opcoes},
+            )
+        return candidatos[0]
+
+    horario = db.session.get(HorarioRota, horario_rota_id)
+    if not horario or horario.rota_id != rota.id:
+        raise NotFoundError("Horário não encontrado nesta rota")
+    if not any(d.dia == dia for d in horario.dias):
+        raise ValidationError(f"O horário informado não opera em {dia.value}")
+    return horario
+
+
 def gerar_viagem(user_id: str, data_input: dict) -> Viagem:
     """
     Gera UMA viagem para UMA rota específica (Modo Manual).
@@ -572,15 +610,7 @@ def gerar_viagem(user_id: str, data_input: dict) -> Viagem:
     exigir_motorista_e_onibus_da_prefeitura(user.prefeitura_id, motorista_id, None)
 
     dia_semana = _get_dia_semana_enum(data_viagem)
-
-    horario_selecionado = (
-        db.session.query(HorarioRota)
-        .join(DiasOperacao)
-        .filter(HorarioRota.rota_id == rota.id, DiasOperacao.dia == dia_semana)
-        .first()
-    )
-    if not horario_selecionado:
-        raise NotFoundError(f"Horário não encontrado para a rota {rota.nome} no dia {dia_semana}")
+    horario_selecionado = _resolver_horario(rota, dia_semana, data_input.get("horario_rota_id"))
 
     existente = (
         db.session.query(Viagem.id)
@@ -638,6 +668,7 @@ def _criar_viagens_da_rota_no_dia(rota: Rota, data_viagem: date) -> list[str]:
         db.session.query(HorarioRota)
         .join(DiasOperacao)
         .filter(HorarioRota.rota_id == rota.id, DiasOperacao.dia == dia_semana)
+        .order_by(HorarioRota.horario_saida, HorarioRota.id)
         .all()
     )
 

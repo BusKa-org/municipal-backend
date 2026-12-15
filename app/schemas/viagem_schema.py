@@ -92,6 +92,8 @@ class ViagemCreateRequestSchema(BaseSchema):
 
     rota_id = fields.UUID(required=True)
     data = fields.Date(required=True)
+    # Obrigatório só quando a rota tem mais de um horário no dia da semana.
+    horario_rota_id = fields.UUID(load_default=None, allow_none=True)
 
 
 class ViagemLoteRequestSchema(BaseSchema):
