@@ -19,7 +19,12 @@ depends_on: Union[str, Sequence[str], None] = None
 
 def upgrade() -> None:
     op.add_column("convite", sa.Column("pin_hash_app", sa.String(length=64), nullable=True))
+    op.add_column(
+        "convite",
+        sa.Column("pin_tentativas_app", sa.Integer(), nullable=False, server_default="0"),
+    )
 
 
 def downgrade() -> None:
+    op.drop_column("convite", "pin_tentativas_app")
     op.drop_column("convite", "pin_hash_app")

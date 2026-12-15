@@ -42,6 +42,7 @@ def _enviar(_db, convite):
     settings = convite_service.convite_settings()
     token, pin = invites.issue_credentials(convite, settings)
     convite.pin_hash_app = convite_service._hash_pin_app(settings, convite, pin)
+    convite.pin_tentativas_app = 0
     convite.status = ENVIADO
     _db.session.commit()
     return token, pin
@@ -407,13 +408,14 @@ def test_codigo_errado_e_email_sem_convite_dao_o_mesmo_erro(gestor, client, _db)
     assert errado.get_json()["error"]["message"] == sem_convite.get_json()["error"]["message"]
 
 
-def test_codigo_bloqueia_depois_de_5_erros(gestor, client, _db):
-    _, _, pin = _convite_enviado(_db, gestor)
+def test_codigo_bloqueia_depois_de_5_erros_sem_bloquear_o_link(gestor, client, _db):
+    _, token, pin = _convite_enviado(_db, gestor)
     for _ in range(4):
         assert _codigo(client, "ana@exemplo.test", "000000").status_code == 400
 
     assert _codigo(client, "ana@exemplo.test", "000000").status_code == 429
     assert _codigo(client, "ana@exemplo.test", pin).status_code == 429
+    assert client.post(f"/v1/convites/aceite/{token}/validar", json={"pin": pin}).status_code == 200
 
 
 def test_codigo_antigo_para_de_valer_depois_do_reenvio(gestor, client, _db):

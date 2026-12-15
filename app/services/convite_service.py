@@ -370,7 +370,7 @@ def _convite_por_codigo(email: str, pin: str, settings: Settings) -> Convite:
     if not candidatos:
         db.session.rollback()
         raise ValidationError(CODIGO_INVALIDO)
-    abertos = [c for c in candidatos if c.pin_tentativas < settings.INVITE_PIN_MAX_ATTEMPTS]
+    abertos = [c for c in candidatos if c.pin_tentativas_app < settings.INVITE_PIN_MAX_ATTEMPTS]
     if not abertos:
         db.session.rollback()
         raise RateLimitError(invites.MSG_PIN_LOCKED)
@@ -381,8 +381,8 @@ def _convite_por_codigo(email: str, pin: str, settings: Settings) -> Convite:
     # A trava das linhas serializa as tentativas: o contador não perde incremento.
     with transactional(db.session):
         for convite in abertos:
-            convite.pin_tentativas += 1
-    if all(c.pin_tentativas >= settings.INVITE_PIN_MAX_ATTEMPTS for c in abertos):
+            convite.pin_tentativas_app += 1
+    if all(c.pin_tentativas_app >= settings.INVITE_PIN_MAX_ATTEMPTS for c in abertos):
         raise RateLimitError(invites.MSG_PIN_LOCKED)
     raise ValidationError(CODIGO_INVALIDO)
 
@@ -558,6 +558,7 @@ def _montar_email(settings: Settings, convite: Convite, link: str, pin: str) -> 
     pelo link; o certo é o core expor um gancho na emissão do PIN.
     """
     convite.pin_hash_app = _hash_pin_app(settings, convite, pin)
+    convite.pin_tentativas_app = 0
     assunto = "Seu convite para o BusKá"
     url_web = settings.FRONTEND_URL.strip().rstrip("/")
     url_apk = f"{url_web}/buska.apk"
