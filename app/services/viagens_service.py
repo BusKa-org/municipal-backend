@@ -13,6 +13,7 @@ from buska_core.exceptions import (
 )
 from buska_core.geo import haversine_distance_meters
 from buska_core.transaction import transactional
+from flask import current_app
 from sqlalchemy import and_, func, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import contains_eager, joinedload, selectinload
@@ -22,6 +23,7 @@ from app.extensions import audit_logger, scheduler
 from app.models.base import db
 from app.models.enum import DiaDaSemana, SentidoViagem, StatusViagem, UserRole, UserStatus
 from app.models.geo import Instituicao, Ponto
+from app.models.onibus import Onibus
 from app.models.rota import (
     DiasOperacao,
     HorarioRota,
@@ -31,11 +33,12 @@ from app.models.rota import (
     RotaPonto,
     pontos_no_sentido,
 )
-from app.models.user import Aluno, User
+from app.models.user import Aluno, Motorista, User
 from app.models.viagem import AlunosConfirmados, TelemetriaViagem, Viagem, ViagemPonto
 from app.services.notificacao_service import NotificacaoService
 from app.tasks.expiracao_tasks import MOTIVO_NAO_REALIZADA
 from app.tasks.viagem_tasks import realizar_auto_checkin
+from app.utils.locks import lock_rows
 
 logger = logging.getLogger(__name__)
 
@@ -586,6 +589,35 @@ def _resolver_horario(rota: Rota, dia: DiaDaSemana, horario_rota_id: Any) -> Hor
     return horario
 
 
+def _duracao(minutos: int | None) -> timedelta:
+    """Quanto a viagem ocupa o motorista e o ônibus: a estimativa da rota ou o padrão."""
+    return timedelta(minutes=minutos or current_app.config["VIAGEM_DURACAO_PADRAO_MINUTOS"])
+
+
+def _mesmo_recurso(motorista_id: Any, veiculo_id: Any) -> list[Any]:
+    """Filtros de viagem do mesmo motorista ou ônibus. Id vazio não entra: viraria IS NULL."""
+    filtros = []
+    if veiculo_id:
+        filtros.append(Viagem.veiculo_id == veiculo_id)
+    if motorista_id:
+        filtros.append(Viagem.motorista_id == motorista_id)
+    return filtros
+
+
+def travar_onibus_e_motoristas(veiculo_ids: list[Any], motorista_ids: list[Any]) -> None:
+    """Trava ônibus e motoristas até o fim da transação: quem aloca ou inicia viagem do mesmo
+    recurso espera e depois enxerga a viagem do outro.
+
+    Sempre ônibus antes de motoristas, cada grupo por id, e antes de mexer em viagem:
+    a mesma ordem em todo caminho evita deadlock.
+    """
+    lock_rows(
+        db.session,
+        *[(Onibus.id, i) for i in sorted({str(i) for i in veiculo_ids if i})],
+        *[(Motorista.usuario_id, i) for i in sorted({str(i) for i in motorista_ids if i})],
+    )
+
+
 def exigir_alocacao_possivel(
     data_viagem: date,
     horario: HorarioRota,
@@ -593,9 +625,11 @@ def exigir_alocacao_possivel(
     veiculo_id: Any,
     viagem_id: Any = None,
 ) -> None:
-    """O motorista e o ônibus podem fazer esta viagem neste dia e horário?
+    """O motorista e o ônibus estão livres durante esta viagem?
 
-    Toda criação de viagem e troca de motorista/ônibus passa por aqui.
+    A viagem ocupa [saída, saída + duração); choca com outra agendada ou em andamento do
+    mesmo motorista ou ônibus que se sobreponha. Toda criação de viagem e troca de
+    motorista/ônibus passa por aqui.
     Raises: ValidationError, ConflictError
     """
     if data_viagem < date.today():
@@ -608,34 +642,42 @@ def exigir_alocacao_possivel(
         if motorista is not None and motorista.status == UserStatus.DISABLED:
             raise ValidationError("Motorista desativado não pode receber viagens")
 
-    # shortcut: lê e depois grava, sem trava; duas gerações simultâneas podem passar juntas.
-    # Basta para um gestor e um job noturno; se a geração ficar concorrente, use advisory lock.
-    mesmo_recurso = [Viagem.veiculo_id == veiculo_id]
-    if motorista_id:
-        mesmo_recurso.append(Viagem.motorista_id == motorista_id)
-    choque = (
-        db.session.query(Viagem.motorista_id, Rota.nome)
+    travar_onibus_e_motoristas([veiculo_id], [motorista_id])
+    inicio = datetime.combine(data_viagem, horario.horario_saida)
+    fim = inicio + _duracao(horario.rota.duracao_estimada_minutos)
+    # Duração vai até 24h (validada na rota), então só o dia anterior e o seguinte podem cruzar.
+    candidatas = (
+        db.session.query(
+            Viagem.motorista_id,
+            Viagem.data,
+            HorarioRota.horario_saida,
+            Rota.nome,
+            Rota.duracao_estimada_minutos,
+        )
         .join(HorarioRota, Viagem.horario_rota_id == HorarioRota.id)
         .join(Rota, HorarioRota.rota_id == Rota.id)
         .filter(
-            Viagem.data == data_viagem,
-            HorarioRota.horario_saida == horario.horario_saida,
-            Viagem.status != StatusViagem.CANCELADA,
+            Viagem.data.between(data_viagem - timedelta(days=1), data_viagem + timedelta(days=1)),
+            Viagem.status.in_((StatusViagem.AGENDADA, StatusViagem.EM_ANDAMENTO)),
             Viagem.id != viagem_id,  # com None vira IS NOT NULL: não exclui nada
-            or_(*mesmo_recurso),
+            or_(*_mesmo_recurso(motorista_id, veiculo_id)),
         )
-        .first()
+        .order_by(Viagem.data, HorarioRota.horario_saida)
+        .all()
     )
-    if choque:
-        quem = (
-            "O motorista"
-            if motorista_id and str(choque.motorista_id) == str(motorista_id)
-            else "O ônibus"
-        )
-        raise ConflictError(
-            f"{quem} já tem viagem em {data_viagem:%d/%m/%Y} às "
-            f"{horario.horario_saida:%H:%M} na rota {choque.nome}"
-        )
+    for outra in candidatas:
+        outra_inicio = datetime.combine(outra.data, outra.horario_saida)
+        outra_fim = outra_inicio + _duracao(outra.duracao_estimada_minutos)
+        if outra_inicio < fim and inicio < outra_fim:
+            quem = (
+                "O motorista"
+                if motorista_id and str(outra.motorista_id) == str(motorista_id)
+                else "O ônibus"
+            )
+            raise ConflictError(
+                f"{quem} já tem viagem em {outra.data:%d/%m/%Y} das "
+                f"{outra_inicio:%H:%M} às {outra_fim:%H:%M} na rota {outra.nome}"
+            )
 
 
 def gerar_viagem(user_id: str, data_input: dict) -> Viagem:
@@ -711,6 +753,9 @@ def gerar_viagens_em_lote(user_id: str, data_viagem: date) -> dict[str, Any]:
     }
 
     with transactional(db.session):
+        travar_onibus_e_motoristas(
+            [r.veiculo_padrao_id for r in rotas], [r.motorista_padrao_id for r in rotas]
+        )
         for rota in rotas:
             criadas, puladas = _criar_viagens_da_rota_no_dia(rota, data_viagem)
             relatorio["viagens_criadas"] += len(criadas)
@@ -873,6 +918,13 @@ def calcular_km_percorrido(viagem_id: Any) -> float:
 def controlar_viagem(user_id: str, viagem_id: str, data: dict[str, Any]) -> Viagem:
     """Start or finish a trip. Expects schema-validated payload with 'acao'."""
     user = db.session.get(User, user_id)
+    acao = data.get("acao")
+    recursos = None
+    if acao == "INICIAR":
+        atual = db.session.get(Viagem, viagem_id)
+        if atual:
+            recursos = (atual.veiculo_id, atual.motorista_id)
+            travar_onibus_e_motoristas([atual.veiculo_id], [atual.motorista_id])
     # Trava a linha: dois INICIAR ou INICIAR e CANCELAR ao mesmo tempo passam um de cada vez.
     viagem = db.session.get(Viagem, viagem_id, with_for_update=True, populate_existing=True)
 
@@ -888,8 +940,6 @@ def controlar_viagem(user_id: str, viagem_id: str, data: dict[str, Any]) -> Viag
     if user.role == UserRole.MOTORISTA and viagem.motorista_id != user.id:
         raise ForbiddenError("Esta viagem não pertence a você")
 
-    acao = data.get("acao")
-
     with transactional(db.session):
         if acao == "INICIAR":
             # O ônibus pode ser consertado a tempo: iniciar a viagem cancelada de hoje desfaz o
@@ -903,6 +953,27 @@ def controlar_viagem(user_id: str, viagem_id: str, data: dict[str, Any]) -> Viag
                 )
             if viagem.data > date.today():
                 raise ValidationError("A viagem só pode ser iniciada no dia dela")
+            if (viagem.veiculo_id, viagem.motorista_id) != recursos:
+                raise ConflictError("A viagem trocou de motorista ou ônibus agora; tente de novo")
+            mesmo_recurso = _mesmo_recurso(viagem.motorista_id, viagem.veiculo_id)
+            ocupado = mesmo_recurso and (
+                db.session.query(Viagem.motorista_id)
+                .filter(
+                    Viagem.status == StatusViagem.EM_ANDAMENTO,
+                    Viagem.id != viagem.id,
+                    or_(*mesmo_recurso),
+                )
+                .first()
+            )
+            if ocupado:
+                quem = (
+                    "O motorista"
+                    if viagem.motorista_id and ocupado.motorista_id == viagem.motorista_id
+                    else "O ônibus"
+                )
+                raise ConflictError(
+                    f"{quem} já está em outra viagem em andamento; finalize-a antes de iniciar esta"
+                )
             viagem.status = StatusViagem.EM_ANDAMENTO
             viagem.inicio_real = datetime.now(UTC)
 

@@ -31,7 +31,11 @@ from app.models.rota import (
 )
 from app.models.user import User
 from app.models.viagem import Viagem
-from app.services.viagens_service import exigir_alocacao_possivel, gerar_viagens_da_rota
+from app.services.viagens_service import (
+    exigir_alocacao_possivel,
+    gerar_viagens_da_rota,
+    travar_onibus_e_motoristas,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -638,8 +642,8 @@ def update_rota(user_id: str, rota_id: str, data: dict[str, Any]) -> Rota:
             rota.duracao_estimada_minutos = data.get("duracao_estimada_minutos")
             updated_fields.append("duracao_estimada_minutos")
 
-        # As viagens futuras já foram geradas com o motorista e o ônibus antigos.
-        if "motorista_padrao_id" in data or "veiculo_padrao_id" in data:
+        # As viagens futuras já foram geradas com o motorista, o ônibus e a duração antigos.
+        if {"motorista_padrao_id", "veiculo_padrao_id", "duracao_estimada_minutos"} & data.keys():
             viagens_futuras = (
                 db.session.query(Viagem)
                 .join(HorarioRota, Viagem.horario_rota_id == HorarioRota.id)
@@ -650,13 +654,23 @@ def update_rota(user_id: str, rota_id: str, data: dict[str, Any]) -> Rota:
                 )
                 .all()
             )
+            novos = []
             for viagem in viagens_futuras:
-                if "motorista_padrao_id" in data:
-                    viagem.motorista_id = rota.motorista_padrao_id
-                if "veiculo_padrao_id" in data:
-                    viagem.veiculo_id = rota.veiculo_padrao_id
+                motorista_id = (
+                    rota.motorista_padrao_id
+                    if "motorista_padrao_id" in data
+                    else viagem.motorista_id
+                )
+                veiculo_id = (
+                    rota.veiculo_padrao_id if "veiculo_padrao_id" in data else viagem.veiculo_id
+                )
                 # Viagem antiga gerada sem ônibus recebe o da rota em vez de travar a troca.
-                viagem.veiculo_id = viagem.veiculo_id or rota.veiculo_padrao_id
+                novos.append((viagem, motorista_id, veiculo_id or rota.veiculo_padrao_id))
+            # Trava antes de alterar viagem: a mesma ordem de quem inicia viagem.
+            travar_onibus_e_motoristas([n[2] for n in novos], [n[1] for n in novos])
+            for viagem, motorista_id, veiculo_id in novos:
+                viagem.motorista_id = motorista_id
+                viagem.veiculo_id = veiculo_id
                 exigir_alocacao_possivel(
                     viagem.data,
                     viagem.horario_rota,
