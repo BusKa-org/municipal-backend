@@ -19,8 +19,6 @@ responses:
   201:
     description: Conta criada. Mesmo corpo de `/convites/aceite/{token}`.
   400:
-    description: E-mail ou código incorreto, termos não aceitos ou dados inválidos.
+    description: E-mail ou código incorreto (ou bloqueado), termos não aceitos ou dados inválidos.
   409:
     description: CPF ou e-mail já cadastrado (campo `field` no erro).
-  429:
-    description: Cinco falhas de PIN.

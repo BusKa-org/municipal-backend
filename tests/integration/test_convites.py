@@ -422,11 +422,13 @@ def test_codigo_errado_e_email_sem_convite_dao_o_mesmo_erro(gestor, client, _db)
 
 def test_codigo_bloqueia_depois_de_5_erros_sem_bloquear_o_link(gestor, client, _db):
     _, token, pin = _convite_enviado(_db, gestor)
-    for _ in range(4):
+    for _ in range(5):
         assert _codigo(client, "ana@exemplo.test", "000000").status_code == 400
 
-    assert _codigo(client, "ana@exemplo.test", "000000").status_code == 429
-    assert _codigo(client, "ana@exemplo.test", pin).status_code == 429
+    bloqueado = _codigo(client, "ana@exemplo.test", pin)
+    sem_convite = _codigo(client, "ninguem@exemplo.test", "000000")
+    assert bloqueado.status_code == sem_convite.status_code == 400
+    assert bloqueado.get_json()["error"]["message"] == sem_convite.get_json()["error"]["message"]
     assert client.post(f"/v1/convites/aceite/{token}/validar", json={"pin": pin}).status_code == 200
 
 

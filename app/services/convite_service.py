@@ -10,7 +10,7 @@ from typing import Any
 from buska_core import invites
 from buska_core.auth import hash_password
 from buska_core.config import Settings
-from buska_core.exceptions import ConflictError, NotFoundError, RateLimitError, ValidationError
+from buska_core.exceptions import ConflictError, NotFoundError, ValidationError
 from buska_core.transaction import transactional
 from buska_core.validation import validate_cpf, validate_email, validate_password, validate_uuid
 from flask import current_app
@@ -48,7 +48,10 @@ TERMOS_DE_USO_TEXTO = (
     "demonstração."
 )
 
-CODIGO_INVALIDO = "E-mail ou código incorreto. Confira o e-mail do convite."
+CODIGO_INVALIDO = (
+    "E-mail ou código incorreto. Confira o e-mail do convite; depois de várias tentativas, "
+    "peça o reenvio ao gestor."
+)
 
 ENDERECO_CAMPOS = {
     "obrigatorios": ["logradouro", "numero", "bairro", "cidade", "estado"],
@@ -356,7 +359,8 @@ def _hash_pin_app(settings: Settings, convite: Convite, pin: str) -> str:
 def _convite_por_codigo(email: str, pin: str, settings: Settings) -> Convite:
     """Pelo app: o convite enviado deste e-mail, travado como no core, com o PIN conferido.
 
-    E-mail sem convite e PIN errado dão o mesmo erro, para não revelar quem foi convidado.
+    E-mail sem convite, PIN errado e convite bloqueado dão o mesmo erro, para não revelar quem
+    foi convidado.
     O mesmo e-mail pode ter convite aberto em mais de uma prefeitura: vale o do PIN certo.
     """
     candidatos = (
@@ -377,17 +381,16 @@ def _convite_por_codigo(email: str, pin: str, settings: Settings) -> Convite:
     abertos = [c for c in candidatos if c.pin_tentativas_app < settings.INVITE_PIN_MAX_ATTEMPTS]
     if not abertos:
         db.session.rollback()
-        raise RateLimitError(invites.MSG_PIN_LOCKED)
+        raise ValidationError(CODIGO_INVALIDO)
     for convite in abertos:
         if hmac.compare_digest(convite.pin_hash_app, _hash_pin_app(settings, convite, pin)):
             return convite
 
-    # A trava das linhas serializa as tentativas: o contador não perde incremento.
+    # A trava das linhas serializa as tentativas. Cada erro conferiu todos os convites, então
+    # conta para cada um o total de PINs testados: o limite vale por e-mail, não por convite.
     with transactional(db.session):
         for convite in abertos:
-            convite.pin_tentativas_app += 1
-    if all(c.pin_tentativas_app >= settings.INVITE_PIN_MAX_ATTEMPTS for c in abertos):
-        raise RateLimitError(invites.MSG_PIN_LOCKED)
+            convite.pin_tentativas_app += len(abertos)
     raise ValidationError(CODIGO_INVALIDO)
 
 

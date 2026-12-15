@@ -5,8 +5,9 @@ description: |
   Sem autenticação. Mesmo que `/convites/aceite/{token}/validar`, mas com o
   e-mail do convite no lugar do link, para quem já instalou o app. E-mail sem
   convite enviado e PIN errado respondem o mesmo 400, para não revelar quem foi
-  convidado. A quinta falha responde 429 e o convite fica bloqueado até ser
-  reenviado. O contador é separado do link: errar pelo app não bloqueia o link.
+  convidado. Depois de 5 erros o convite fica bloqueado no app até ser
+  reenviado, com o mesmo 400
+  (o contador é separado do link: errar pelo app não bloqueia o link).
 operationId: validarCodigoConvite
 parameters:
   - in: body
@@ -21,6 +22,4 @@ responses:
   200:
     description: PIN correto. Mesmo corpo de `/convites/aceite/{token}/validar`.
   400:
-    description: "E-mail ou código incorreto."
-  429:
-    description: Cinco falhas de PIN.
+    description: E-mail ou código incorreto, ou convite bloqueado por tentativas.
