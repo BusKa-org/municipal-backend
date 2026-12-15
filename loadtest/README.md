@@ -1,9 +1,7 @@
 # BusKá Load Test Suite
 
 Implements the tiered load test plan (Smoke → Baseline → Load → Capacity →
-Stress → Breakpoint). See the plan document for the full rationale, sourcing
-of every number, and the go/no-go gates between tiers. This README covers
-how to actually run it.
+Stress → Breakpoint). This README covers how to actually run it.
 
 **Results so far:** see [`REPORT.md`](REPORT.md) for the wrap-up of Smoke,
 Baseline, and Load (+ Spike/Soak variants) — including the confirmed
@@ -19,8 +17,9 @@ questions still up for comment.
 ## 1. One-time setup
 
 ```bash
-cd buska-backend
-uv sync                 # or: pip install -e .
+cd municipal-backend
+make fetch-buska-core    # buska-core wheel into vendor/ (needs `gh auth login` once)
+uv sync                  # or: make install
 brew install k6          # or see https://k6.io/docs/get-started/installation/
 ```
 
@@ -58,7 +57,7 @@ docker compose -f docker-compose.loadtest.yml down -v
 ./loadtest/run_tier.sh baseline
 ./loadtest/run_tier.sh load
 ./loadtest/run_tier.sh load-spike  --data-source load   # reuses load's dataset
-./loadtest/run_tier.sh load-soak   --data-source load   # edit tiers/load-soak.json to extend past the 4h default
+./loadtest/run_tier.sh load-soak   --data-source load   # 2h30m sustain, set in tiers/load-soak.json
 ./loadtest/run_tier.sh capacity     # needs the second VM, see below
 ./loadtest/run_tier.sh stress       # needs the second VM
 ./loadtest/run_tier.sh breakpoint   # needs the second VM
