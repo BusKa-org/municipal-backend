@@ -59,10 +59,10 @@ repos:
     hooks:
       - id: pytest
         name: pytest (unit + integration)
-        entry: bash -c "uv run pytest -m 'not e2e' -q"
+        entry: bash -c "uv run pytest -m 'not e2e' -q --testmon --no-cov"
         language: system
         pass_filenames: false
-        always_run: true
+        exclude: ^docs/|\.md$|^\.env\.example$  # push só de docs não roda testes
         stages: [pre-push]
 
   # Barreira contra segredo no GitHub: os repositórios são públicos. O mesmo bloqueio roda no CI
