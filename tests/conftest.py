@@ -32,6 +32,9 @@ os.environ.pop("RUN_SCHEDULER", None)
 # Nome do banco que a suíte pode destruir. Todo teste roda contra Postgres real
 # e o fixture `_db` faz `drop_all()` no fim de cada um.
 TEST_DB_NAME = os.getenv("TEST_DB_NAME", "buska_test")
+# Cada worker do xdist (pytest -n) usa o próprio banco: o `_db` apaga as tabelas a cada teste.
+if os.getenv("PYTEST_XDIST_WORKER"):
+    TEST_DB_NAME += "_" + os.environ["PYTEST_XDIST_WORKER"]
 
 # O alvo precisa ser definido antes de `create_app()`. O Flask-SQLAlchemy lê a
 # URI dentro de `init_app()`, então um `config.update()` depois da criação do
