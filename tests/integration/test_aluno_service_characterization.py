@@ -185,6 +185,25 @@ def test_auto_cadastro_de_email_convidado_manda_usar_o_convite(_db, instituicao,
     assert Aluno.query.filter_by(email="ana@exemplo.test").first() is None
 
 
+def test_auto_cadastro_ignora_convite_que_esgotou_os_envios(_db, instituicao, prefeitura):
+    _db.session.add(
+        Convite(
+            prefeitura_id=prefeitura.id,
+            nome="Ana",
+            email="ana@exemplo.test",
+            status=PENDENTE,
+            envio_tentativas=99,
+        )
+    )
+    _db.session.commit()
+
+    aluno = auto_cadastro(
+        signup_payload(instituicao_id=str(instituicao.id), email="ana@exemplo.test")
+    )
+
+    assert aluno.email == "ana@exemplo.test"
+
+
 def test_auto_cadastro_email_duplicado(_db, instituicao, aluno):
     with pytest.raises(ConflictError) as exc:
         auto_cadastro(signup_payload(instituicao_id=str(instituicao.id), email=aluno.user.email))

@@ -418,6 +418,16 @@ def test_codigo_bloqueia_depois_de_5_erros_sem_bloquear_o_link(gestor, client, _
     assert client.post(f"/v1/convites/aceite/{token}/validar", json={"pin": pin}).status_code == 200
 
 
+def test_codigo_vale_com_convites_do_mesmo_email_em_duas_prefeituras(
+    gestor, other_gestor, client, _db
+):
+    _, _, pin_a = _convite_enviado(_db, gestor)
+    _, _, pin_b = _convite_enviado(_db, other_gestor)
+
+    assert _codigo(client, "ana@exemplo.test", pin_a).status_code == 200
+    assert _codigo(client, "ana@exemplo.test", pin_b).status_code == 200
+
+
 def test_codigo_antigo_para_de_valer_depois_do_reenvio(gestor, client, _db):
     convite, _, pin = _convite_enviado(_db, gestor)
     gestor.client.post(f"/v1/convites/{convite.id}/reenviar")
