@@ -234,8 +234,8 @@ that same demand arrives as a burst.
 **Deviation from the plan, disclosed:** the plan specifies a 4–8 hour
 sustain to catch slow-burn issues. Run here for **20 minutes** sustain
 (23 min total) instead, to fit a single interactive session — long enough
-to observe two runs of the `job_10min` APScheduler job (every 10 minutes,
-`app/tasks/jobs.py`), but **not a substitute for the full
+to observe ~10 cycles of the `job_10min` APScheduler job (every 2 minutes
+at the time; now every 10 minutes in `app/tasks/jobs.py`), but **not a substitute for the full
 4–8h run**. *Later superseded by the 2.5h soak in "UPDATE" §3 (Endurance) at the
 top of this report.* `loadtest/tiers/load-soak.json` documents this and how to
 restore the full duration.
