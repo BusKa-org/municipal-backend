@@ -30,7 +30,7 @@ from app.models.convite import (
 )
 from app.models.enum import UserRole, UserStatus
 from app.models.geo import Instituicao
-from app.models.rota import Rota, RotaAluno
+from app.models.rota import Rota, RotaAluno, RotaPonto
 from app.models.user import Aluno, User
 from app.schemas.validators import validate_phone
 from app.services import aluno_service
@@ -385,7 +385,41 @@ def _dados_do_convite(convite: Convite) -> dict[str, Any]:
         "endereco_campos": ENDERECO_CAMPOS,
         "termos_versao": TERMOS_DE_USO_VERSAO,
         "termos_texto": TERMOS_DE_USO_TEXTO,
+        "instituicoes_opcoes": [
+            {"id": str(i.id), "nome": i.nome} for i in _instituicoes_com_parada(convite)
+        ],
     }
+
+
+def _instituicoes_com_parada(convite: Convite) -> list[Instituicao]:
+    """As que o aluno pode escolher: com parada na rota do convite (sem rota, as da prefeitura
+    com parada). Sem ponto o aluno não consegue confirmar presença."""
+    consulta = Instituicao.query.filter(
+        Instituicao.prefeitura_id == convite.prefeitura_id, Instituicao.ponto_id.isnot(None)
+    )
+    if convite.rota_id:
+        pontos_da_rota = db.session.query(RotaPonto.ponto_id).filter(
+            RotaPonto.rota_id == convite.rota_id
+        )
+        consulta = consulta.filter(Instituicao.ponto_id.in_(pontos_da_rota))
+    return consulta.order_by(Instituicao.nome).all()
+
+
+def _instituicoes_escolhidas(convite: Convite, ids: list[str] | None) -> list[Instituicao]:
+    """As marcadas no cadastro, na ordem e sem repetir. Vazia se o app não mandou nenhuma."""
+    if not ids:
+        return []
+    validas = {str(i.id): i for i in _instituicoes_com_parada(convite)}
+    escolhidas: list[Instituicao] = []
+    for instituicao_id in ids:
+        escolhida = validas.get(str(instituicao_id).strip().lower())
+        if escolhida is None:
+            raise ValidationError(
+                "Escolha instituições da sua rota.", details={"field": "instituicao_ids"}
+            )
+        if escolhida not in escolhidas:
+            escolhidas.append(escolhida)
+    return escolhidas
 
 
 def _criar_aluno(convite: Convite, dados: dict[str, Any]) -> tuple[Aluno, str]:
@@ -405,6 +439,7 @@ def _criar_aluno(convite: Convite, dados: dict[str, Any]) -> tuple[Aluno, str]:
         raise ConflictError("Este e-mail já está cadastrado.", field="email")
     if User.query.filter_by(cpf=cpf).first():
         raise ConflictError("Este CPF já está cadastrado.", field="cpf")
+    escolhidas = _instituicoes_escolhidas(convite, dados.get("instituicao_ids"))
 
     aluno = Aluno(
         prefeitura_id=convite.prefeitura_id,
@@ -432,6 +467,9 @@ def _criar_aluno(convite: Convite, dados: dict[str, Any]) -> tuple[Aluno, str]:
         aluno.signup_completed_at = datetime.now(UTC)
     db.session.add(aluno)
     db.session.flush()
+    if escolhidas:
+        aluno.instituicao_id = escolhidas[0].id
+        aluno.instituicoes_extras = escolhidas[1:]  # type: ignore[assignment, unused-ignore]
 
     if convite.rota_id:
         db.session.add(RotaAluno(rota_id=convite.rota_id, aluno_id=aluno.id))

@@ -81,6 +81,9 @@ def register_models(api):
             "nome_responsavel": fields.String(description="Obrigatório para menor de 18 anos"),
             "cpf_responsavel": fields.String(),
             "email_responsavel": fields.String(description="Obrigatório para menor de 18 anos"),
+            "instituicao_ids": fields.List(
+                fields.String, description="Instituições marcadas; a primeira é a principal"
+            ),
         },
     )
     codigo_validar_request = api.model(
