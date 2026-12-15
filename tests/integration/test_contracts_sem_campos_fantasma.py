@@ -33,12 +33,13 @@ def _campos_do_modelo(modulo, nome_do_modelo: str) -> set[str]:
     return set(re.findall(r'"(\w+)":\s*fields\.', corpo)) - {nome_do_modelo}
 
 
-def test_onibus_create_nao_documenta_ano(_db):
+def test_onibus_nao_documenta_ano(_db):
     # `ano` nunca existiu: não está no modelo Onibus, no schema nem no serviço.
     campos = _campos_do_modelo(onibus_contract, "OnibusCreateRequest")
 
     assert "ano" not in campos
     assert {"placa", "modelo", "capacidade"} <= campos
+    assert "ano" not in _campos_do_modelo(onibus_contract, "OnibusResponse")
 
 
 def test_rota_update_nao_documenta_pontos_e_horarios(_db):
