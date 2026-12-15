@@ -66,6 +66,7 @@ def create_app() -> Flask:
     # O app manda o token no cabeçalho Authorization; o site recebe o mesmo token em
     # cookie httpOnly, com CSRF duplo e SameSite Strict.
     configure_base(app, settings, jwt_cookies=True)
+    app.config["VIAGEM_DURACAO_PADRAO_MINUTOS"] = settings.VIAGEM_DURACAO_PADRAO_MINUTOS
     register_extensions(app, settings)
     init_scheduler(app, scheduler, settings=settings, register_jobs=registrar_jobs)
     configure_security(app, settings)

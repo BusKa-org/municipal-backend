@@ -372,6 +372,7 @@ def create_rota(gestor_id: str, data: dict[str, Any]) -> Rota:
             nome=nome,
             motorista_padrao_id=motorista_id,
             veiculo_padrao_id=data.get("veiculo_padrao_id"),
+            duracao_estimada_minutos=data.get("duracao_estimada_minutos"),
             prefeitura_id=user.prefeitura_id,
         )
 
@@ -569,7 +570,7 @@ def get_by_id(user_id: str, rota_id: str) -> Rota:
 
 def update_rota(user_id: str, rota_id: str, data: dict[str, Any]) -> Rota:
     """
-    Update route name, driver, or vehicle.
+    Update route name, driver, vehicle, or estimated trip duration.
 
     Args:
         user_id: ID of the gestor updating the route
@@ -632,6 +633,10 @@ def update_rota(user_id: str, rota_id: str, data: dict[str, Any]) -> Rota:
         if "veiculo_padrao_id" in data:
             rota.veiculo_padrao_id = data.get("veiculo_padrao_id")
             updated_fields.append("veiculo_padrao_id")
+
+        if "duracao_estimada_minutos" in data:
+            rota.duracao_estimada_minutos = data.get("duracao_estimada_minutos")
+            updated_fields.append("duracao_estimada_minutos")
 
         # As viagens futuras já foram geradas com o motorista e o ônibus antigos.
         if "motorista_padrao_id" in data or "veiculo_padrao_id" in data:

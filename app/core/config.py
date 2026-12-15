@@ -19,3 +19,9 @@ class Settings(CoreSettings):
                 self.FRONTEND_URL = "http://localhost:8081"
             else:
                 self._errors.append("FRONTEND_URL is required")
+
+        # Duração da viagem quando a rota não tem estimativa: define quando motorista e
+        # ônibus ficam livres para outra viagem.
+        self.VIAGEM_DURACAO_PADRAO_MINUTOS = self._get_int(
+            "VIAGEM_DURACAO_PADRAO_MINUTOS", default=60, min_val=1, max_val=1440
+        )
