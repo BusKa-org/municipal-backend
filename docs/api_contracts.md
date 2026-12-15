@@ -79,3 +79,19 @@ one counter across workers with no code change. If that Redis goes down at
 request time the API keeps answering: each worker falls back to in-memory
 counters (logged as a warning by `flask-limiter`) and goes back to Redis once
 it answers again.
+
+## Trip allocation (driver and bus busy)
+
+A trip occupies its driver and bus from `data` + `horario_saida` (local time)
+for the route's `duracao_estimada_minutos` (1 to 1440), or
+`VIAGEM_DURACAO_PADRAO_MINUTOS` (default `60`) when the route has none. Creating
+a trip (manual, batch or automatic) or changing a route's driver, bus or
+duration answers `409 CONFLICT` when another scheduled or in-progress trip of
+the same driver or bus overlaps that interval, including one from the day
+before that crosses midnight. Batch and automatic generation skip that trip and
+list it in the report instead of failing the day. `INICIAR` answers `409` while
+the trip's driver or bus is in another `EM_ANDAMENTO` trip.
+
+Concurrent requests on the same driver or bus wait for each other: each one
+locks the bus rows, then the driver rows (`SELECT ... FOR NO KEY UPDATE`)
+before checking, so the second sees the first one's trip.

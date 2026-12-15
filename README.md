@@ -186,7 +186,9 @@ MAIL_USERNAME=...
 MAIL_PASSWORD=...
 ```
 
-Rate limit (`RATELIMIT_*`) e convites (`INVITE_SEND_BATCH_SIZE`): veja o
+Rate limit (`RATELIMIT_*`), convites (`INVITE_SEND_BATCH_SIZE`) e duração padrão
+de viagem (`VIAGEM_DURACAO_PADRAO_MINUTOS`, 60 min, usada na rota sem
+`duracao_estimada_minutos` para saber quando motorista e ônibus ficam livres): veja o
 `.env.example` e o [`docs/api_contracts.md`](docs/api_contracts.md).
 
 ## 📚 Documentação
