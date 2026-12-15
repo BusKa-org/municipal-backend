@@ -650,6 +650,8 @@ def update_rota(user_id: str, rota_id: str, data: dict[str, Any]) -> Rota:
                     viagem.motorista_id = rota.motorista_padrao_id
                 if "veiculo_padrao_id" in data:
                     viagem.veiculo_id = rota.veiculo_padrao_id
+                # Viagem antiga gerada sem ônibus recebe o da rota em vez de travar a troca.
+                viagem.veiculo_id = viagem.veiculo_id or rota.veiculo_padrao_id
                 exigir_alocacao_possivel(
                     viagem.data,
                     viagem.horario_rota,
