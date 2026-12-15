@@ -6,17 +6,16 @@ from flask_restx import fields
 def register_models(api):
     """Register viagem models with the API namespace."""
 
-    # Only rota_id and data are accepted; see ViagemCreateRequestSchema.
-    # horario_id, motorista_id and veiculo_id were documented here but never
-    # reached the service: the request schema discards unknown fields, and
-    # gerar_viagem() derives those values on its own (the horario is looked up
-    # from the route's schedule for the weekday of `data`, and the vehicle comes
-    # from the route's veiculo_padrao_id).
+    # Only rota_id, data and horario_rota_id are accepted; see ViagemCreateRequestSchema.
+    # The driver and vehicle come from the route's defaults.
     viagem_create_request = api.model(
         "ViagemCreateRequest",
         {
             "rota_id": fields.String(required=True, description="UUID da rota"),
             "data": fields.String(required=True, description="Data (YYYY-MM-DD)"),
+            "horario_rota_id": fields.String(
+                description="UUID do horário; obrigatório se a rota tem mais de um no dia"
+            ),
         },
     )
 

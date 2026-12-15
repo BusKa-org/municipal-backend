@@ -5,6 +5,7 @@ from app.models.rota import HorarioRota
 from app.models.viagem import Viagem, ViagemPonto
 from app.services import rotas_service
 from tests.factories.geo_factory import PontoFactory
+from tests.factories.onibus_factory import OnibusFactory
 
 TODOS_OS_DIAS = ["SEG", "TER", "QUA", "QUI", "SEX", "SAB", "DOM"]
 
@@ -13,12 +14,15 @@ def _rota_com_ponto_de_ida_e_de_volta(gestor, prefeitura):
     bairro = PontoFactory(prefeitura_id=prefeitura.id, apelido="Bairro")
     escola = PontoFactory(prefeitura_id=prefeitura.id, apelido="Escola")
     volta = PontoFactory(prefeitura_id=prefeitura.id, apelido="Bairro (volta)")
-    db.session.add_all([bairro, escola, volta])
+    # Sem ônibus padrão a rota não gera viagens.
+    onibus = OnibusFactory(prefeitura_id=prefeitura.id)
+    db.session.add_all([bairro, escola, volta, onibus])
     db.session.commit()
     rota = rotas_service.create_rota(
         str(gestor.user.id),
         {
             "nome": "Rota com sentido",
+            "veiculo_padrao_id": str(onibus.id),
             "pontos": [
                 {"ponto_id": str(bairro.id), "ordem": 1, "sentido": "IDA"},
                 {"ponto_id": str(escola.id), "ordem": 2},
