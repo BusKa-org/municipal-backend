@@ -95,8 +95,12 @@ API_DESCRIPTION = """
 API para gerenciamento de rotas, viagens e alunos do transporte escolar municipal.
 
 ### Autenticação
-Todos os endpoints (exceto `/auth/login`) requerem autenticação JWT.
-Inclua o header: `Authorization: Bearer <seu_token>`
+A maioria dos endpoints exige JWT. Inclua o header: `Authorization: Bearer <seu_token>`
+(o site usa o mesmo token em cookie httpOnly).
+
+Públicos (sem token): login, logout, forgot/reset password, cadastro de aluno
+(`/alunos/signup`), consentimento do responsável, aceite e validação de convite
+(link e código), consulta de CEP e `/instituicoes/public`.
 
 ### Roles
 - **ALUNO**: Visualiza rotas, confirma presença em viagens

@@ -1,8 +1,13 @@
-# ADR 0001: o que fazer com `api/contracts` e `app/schemas`
+# ADR 0003: o que fazer com `api/contracts` e `app/schemas`
 
-Status: proposto
+Status: aceito
 Data: 2026-08-16
-Ref: REFACTOR_PLAN.md, itens R5 e R12
+Ref: REFACTOR_PLAN.md, itens R5 e R12 (o plano não está no repositório)
+
+> Atualização (2026-12): renumerado de 0001 para 0003, porque o número 0001 já
+> era do ADR de testes de carga. Os números abaixo são da época: hoje são 97
+> `api.model`, e o `validate=True` do `notificacao_controller.py` está na linha
+> 50. O `ano` também ficou anunciado no `OnibusResponse` e saiu em 2026-12.
 
 O R12 pedia um spike com recomendação escrita, não um diff. Este é o
 documento. O R5, a auditoria, foi feito junto e está descrito abaixo.

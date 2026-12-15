@@ -25,7 +25,6 @@ def register_models(api):
             "placa": fields.String(description="Placa"),
             "modelo": fields.String(description="Modelo"),
             "capacidade": fields.Integer(description="Capacidade"),
-            "ano": fields.Integer(description="Ano"),
         },
     )
 

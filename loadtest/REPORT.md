@@ -234,10 +234,10 @@ that same demand arrives as a burst.
 **Deviation from the plan, disclosed:** the plan specifies a 4–8 hour
 sustain to catch slow-burn issues. Run here for **20 minutes** sustain
 (23 min total) instead, to fit a single interactive session — long enough
-to observe ~10 cycles of the 2-minute `job_10min` APScheduler job
-(`app/tasks/jobs.py`), but **not a substitute for the full
-4–8h run**, which is recommended before treating soak stability as fully
-validated. `loadtest/tiers/load-soak.json` documents this and how to
+to observe ~10 cycles of the `job_10min` APScheduler job (every 2 minutes
+at the time; now every 10 minutes in `app/tasks/jobs.py`), but **not a substitute for the full
+4–8h run**. *Later superseded by the 2.5h soak in "UPDATE" §3 (Endurance) at the
+top of this report.* `loadtest/tiers/load-soak.json` documents this and how to
 restore the full duration.
 
 | Flow | p95 | p99 | max | error rate |
@@ -286,7 +286,7 @@ tracking as real findings from this exercise:
    off a leading `;`-delimited segment into a legacy `params` field (RFC
    2396), which corrupts OSRM's `{lng1},{lat1};{lng2},{lat2}` coordinate
    syntax. Fixed with plain string partitioning instead.
-4. **`routing_service.py` hardcoded OSRM URL (fixed, safe no-op in prod):**
+4. **`routing_service.py` (now buska-core's `OsrmClient`) hardcoded OSRM URL (fixed, safe no-op in prod):**
    added an `OSRM_BASE_URL` environment override so the load-test stub
    could be targeted without touching the default behavior (still
    `https://router.project-osrm.org` unless the env var is set).
@@ -329,9 +329,9 @@ tracking as real findings from this exercise:
   this session. `loadtest/tiers/capacity.json`, `stress.json`, and
   `breakpoint.json` are already written and ready to run once that VM
   exists — see `loadtest/README.md` §4.
-- **Load-Soak's full 4–8 hour duration** — run at 20 minutes instead (see
-  §3b above); no drift observed in that window, but not a substitute for
-  the full-length run.
+- **Load-Soak's full 4–8 hour duration** — first run at 20 minutes (see
+  §3b above), later for 2.5h (UPDATE §3); no drift in either, but the
+  full-length run is still not done.
 
 ## CI
 

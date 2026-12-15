@@ -64,14 +64,14 @@
 
     - name: Warn if Docker is not running
       debug:
-        msg: "WARNING: Docker is not running. Please start Docker Desktop and run 'make initdb' manually."
+        msg: "WARNING: Docker is not running. Please start Docker Desktop and run 'make db-create' manually."
       when: docker_check.rc != 0
 
     - name: Initialize database (only if Docker is running)
       shell: |
         cd {{ project_dir }}
         source {{ venv_path }}/bin/activate
-        make initdb
+        make db-create
       args:
         executable: /bin/bash
       when: docker_check.rc == 0
