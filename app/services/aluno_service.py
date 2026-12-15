@@ -145,12 +145,16 @@ def record_guardian_consent(token: str) -> Aluno:
 
 def _tem_convite_aberto(email: str) -> bool:
     """Pendente ainda não saiu; enviado vale até expirar."""
+    from app.services.convite_service import convite_settings  # import circular no topo
+
+    max_envios = convite_settings().INVITE_SEND_MAX_ATTEMPTS
     return (
         db.session.query(Convite.id)
         .filter(
             Convite.email == email,
             or_(
-                Convite.status == CONVITE_PENDENTE,
+                # Pendente que esgotou os envios nunca chega: não trava o cadastro avulso.
+                and_(Convite.status == CONVITE_PENDENTE, Convite.envio_tentativas < max_envios),
                 and_(Convite.status == CONVITE_ENVIADO, Convite.expira_em > datetime.now(UTC)),
             ),
         )
