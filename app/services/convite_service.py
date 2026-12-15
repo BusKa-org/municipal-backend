@@ -127,6 +127,20 @@ def _id_opcional(item: dict[str, Any], campo: str, rotulo: str, validos: set[str
     return valor
 
 
+def _rotas_extras_ids(item: dict[str, Any], rota_id: str | None, validos: set[str]) -> list[str]:
+    valor = item.get("rotas_extras_ids") or []
+    if not isinstance(valor, list):
+        raise ValidationError("Rota inválida")
+    ids: list[str] = []
+    for extra in valor:
+        if not isinstance(extra, str) or extra.strip().lower() not in validos:
+            raise ValidationError("Rota inválida")
+        extra = extra.strip().lower()
+        if extra != rota_id and extra not in ids:
+            ids.append(extra)
+    return ids
+
+
 def _validar_item(item: dict[str, Any], validos: dict[str, set[str]]) -> dict[str, Any]:
     email = validate_email(_texto(item, "email") or "")
 
@@ -140,6 +154,7 @@ def _validar_item(item: dict[str, Any], validos: dict[str, set[str]]) -> dict[st
     if telefone is not None:
         telefone = validate_phone(telefone)
 
+    rota_id = _id_opcional(item, "rota_id", "Rota", validos["rota_id"])
     return {
         "email": email,
         "nome": nome,
@@ -147,7 +162,8 @@ def _validar_item(item: dict[str, Any], validos: dict[str, set[str]]) -> dict[st
         "instituicao_id": _id_opcional(
             item, "instituicao_id", "Instituição", validos["instituicao_id"]
         ),
-        "rota_id": _id_opcional(item, "rota_id", "Rota", validos["rota_id"]),
+        "rota_id": rota_id,
+        "rotas_extras_ids": _rotas_extras_ids(item, rota_id, validos["rota_id"]),
     }
 
 
@@ -189,9 +205,14 @@ def criar_convites(gestor_id: str, itens: list[dict[str, Any]]) -> list[dict[str
     )
     for existente in consulta.all():
         por_email[existente.email] = existente
+    # As rotas extras entram na mesma conferência da principal, numa query só.
+    rotas_citadas = list(itens)
+    for item in itens:
+        if isinstance(item.get("rotas_extras_ids"), list):
+            rotas_citadas += [{"rota_id": extra} for extra in item["rotas_extras_ids"]]
     validos = {
         "instituicao_id": _ids_validos(Instituicao, itens, "instituicao_id", prefeitura_id),
-        "rota_id": _ids_validos(Rota, itens, "rota_id", prefeitura_id),
+        "rota_id": _ids_validos(Rota, rotas_citadas, "rota_id", prefeitura_id),
     }
 
     resultados: list[dict[str, Any]] = []
@@ -233,6 +254,11 @@ def criar_convites(gestor_id: str, itens: list[dict[str, Any]]) -> list[dict[str
             convite.telefone = dados["telefone"]
             convite.instituicao_id = dados["instituicao_id"]
             convite.rota_id = dados["rota_id"]
+            convite.rotas_extras = (
+                Rota.query.filter(Rota.id.in_(dados["rotas_extras_ids"])).all()
+                if dados["rotas_extras_ids"]
+                else []
+            )
             invites.requeue(convite)
             db.session.add(convite)
             por_email[email] = convite
@@ -381,7 +407,7 @@ def _dados_do_convite(convite: Convite) -> dict[str, Any]:
         "instituicao_id": str(convite.instituicao_id) if convite.instituicao_id else None,
         "instituicao_nome": convite.instituicao.nome if convite.instituicao else None,
         "rota_id": str(convite.rota_id) if convite.rota_id else None,
-        "rota_nome": convite.rota.nome if convite.rota else None,
+        "rota_nome": " e ".join(rota.nome for rota in convite.rotas) or None,
         "endereco_campos": ENDERECO_CAMPOS,
         "termos_versao": TERMOS_DE_USO_VERSAO,
         "termos_texto": TERMOS_DE_USO_TEXTO,
@@ -392,14 +418,14 @@ def _dados_do_convite(convite: Convite) -> dict[str, Any]:
 
 
 def _instituicoes_com_parada(convite: Convite) -> list[Instituicao]:
-    """As que o aluno pode escolher: com parada na rota do convite (sem rota, as da prefeitura
+    """As que o aluno pode escolher: com parada nas rotas do convite (sem rota, as da prefeitura
     com parada). Sem ponto o aluno não consegue confirmar presença."""
     consulta = Instituicao.query.filter(
         Instituicao.prefeitura_id == convite.prefeitura_id, Instituicao.ponto_id.isnot(None)
     )
-    if convite.rota_id:
+    if convite.rotas:
         pontos_da_rota = db.session.query(RotaPonto.ponto_id).filter(
-            RotaPonto.rota_id == convite.rota_id
+            RotaPonto.rota_id.in_([rota.id for rota in convite.rotas])
         )
         consulta = consulta.filter(Instituicao.ponto_id.in_(pontos_da_rota))
     return consulta.order_by(Instituicao.nome).all()
@@ -471,8 +497,8 @@ def _criar_aluno(convite: Convite, dados: dict[str, Any]) -> tuple[Aluno, str]:
         aluno.instituicao_id = escolhidas[0].id
         aluno.instituicoes_extras = escolhidas[1:]  # type: ignore[assignment, unused-ignore]
 
-    if convite.rota_id:
-        db.session.add(RotaAluno(rota_id=convite.rota_id, aluno_id=aluno.id))
+    for rota in convite.rotas:
+        db.session.add(RotaAluno(rota_id=rota.id, aluno_id=aluno.id))
     aluno_service.gravar_endereco_de_moradia(aluno, dados["endereco"])
 
     convite.termos_versao = TERMOS_DE_USO_VERSAO

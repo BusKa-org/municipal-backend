@@ -12,6 +12,9 @@ def register_models(api):
             "telefone": fields.String(description="Telefone com DDD"),
             "instituicao_id": fields.String(description="Instituição (UUID)"),
             "rota_id": fields.String(description="Rota em que o aluno será inscrito (UUID)"),
+            "rotas_extras_ids": fields.List(
+                fields.String, description="Outras rotas em que o aluno será inscrito (UUIDs)"
+            ),
         },
     )
     convite_lote_request = api.model(
