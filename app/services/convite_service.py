@@ -353,32 +353,36 @@ def _convite_por_codigo(email: str, pin: str, settings: Settings) -> Convite:
     """Pelo app: o convite enviado deste e-mail, travado como no core, com o PIN conferido.
 
     E-mail sem convite e PIN errado dão o mesmo erro, para não revelar quem foi convidado.
+    O mesmo e-mail pode ter convite aberto em mais de uma prefeitura: vale o do PIN certo.
     """
-    convite = (
+    candidatos = (
         Convite.query.filter(
             Convite.email == email.strip().lower(),
             Convite.status == ENVIADO,
             Convite.expira_em > datetime.now(UTC),
             Convite.pin_hash_app.isnot(None),
         )
-        .order_by(Convite.enviado_em.desc())
+        .order_by(Convite.id)  # ordem fixa das travas: requisições paralelas não se travam
         .with_for_update()
         .populate_existing()
-        .first()
+        .all()
     )
-    if convite is None:
+    if not candidatos:
         db.session.rollback()
         raise ValidationError(CODIGO_INVALIDO)
-    if convite.pin_tentativas >= settings.INVITE_PIN_MAX_ATTEMPTS:
+    abertos = [c for c in candidatos if c.pin_tentativas < settings.INVITE_PIN_MAX_ATTEMPTS]
+    if not abertos:
         db.session.rollback()
         raise RateLimitError(invites.MSG_PIN_LOCKED)
-    if hmac.compare_digest(convite.pin_hash_app, _hash_pin_app(settings, convite, pin)):
-        return convite
+    for convite in abertos:
+        if hmac.compare_digest(convite.pin_hash_app, _hash_pin_app(settings, convite, pin)):
+            return convite
 
-    # A trava da linha serializa as tentativas: o contador não perde incremento.
+    # A trava das linhas serializa as tentativas: o contador não perde incremento.
     with transactional(db.session):
-        convite.pin_tentativas += 1
-    if convite.pin_tentativas >= settings.INVITE_PIN_MAX_ATTEMPTS:
+        for convite in abertos:
+            convite.pin_tentativas += 1
+    if all(c.pin_tentativas >= settings.INVITE_PIN_MAX_ATTEMPTS for c in abertos):
         raise RateLimitError(invites.MSG_PIN_LOCKED)
     raise ValidationError(CODIGO_INVALIDO)
 
