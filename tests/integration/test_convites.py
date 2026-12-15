@@ -165,6 +165,18 @@ def test_reenviar_volta_para_fila_e_invalida_link_antigo(gestor, client, _db):
     assert r.status_code == 404
 
 
+def test_reenviar_recusa_email_que_ja_tem_conta(gestor, _db):
+    convite, _, _ = _convite_enviado(_db, gestor)
+    _db.session.add(AlunoFactory(prefeitura_id=gestor.user.prefeitura_id, email="ana@exemplo.test"))
+    _db.session.commit()
+
+    r = gestor.client.post(f"/v1/convites/{convite.id}/reenviar")
+
+    assert r.status_code == 409
+    _db.session.refresh(convite)
+    assert convite.status == ENVIADO
+
+
 def test_cancelar_e_conflito_ao_repetir(gestor, client, _db):
     convite, token, pin = _convite_enviado(_db, gestor)
     assert gestor.client.delete(f"/v1/convites/{convite.id}").status_code == 200

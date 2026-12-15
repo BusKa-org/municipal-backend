@@ -312,6 +312,10 @@ def reenviar_convite(gestor_id: str, convite_id: str) -> Convite:
     """Volta o convite para a fila. O job gera link e PIN novos, e os antigos deixam de valer."""
     gestor = get_gestor_or_403(gestor_id, "Apenas gestores podem reenviar convites")
     convite = _convite_da_prefeitura(gestor, convite_id)
+    if User.query.filter_by(email=convite.email).first():
+        # O aluno já se cadastrou por fora: um link novo nunca poderia ser aceito.
+        db.session.rollback()
+        raise ConflictError("E-mail já possui conta", field="email")
     with transactional(db.session):
         invites.requeue(convite)
 
