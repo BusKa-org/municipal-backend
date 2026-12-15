@@ -45,6 +45,9 @@ class RotaCreateRequestSchema(BaseSchema):
     nome = fields.String(required=True)
     motorista_padrao_id = fields.String(load_default=None)
     veiculo_padrao_id = fields.String(load_default=None)
+    duracao_estimada_minutos = fields.Integer(
+        load_default=None, allow_none=True, validate=validate.Range(min=1, max=1440)
+    )
     pontos = fields.List(fields.Nested(RotaPontoAddRequestSchema), load_default=[])
     horarios = fields.List(fields.Nested(RotaHorarioCreateRequestSchema), load_default=[])
 
@@ -59,6 +62,9 @@ class RotaUpdateRequestSchema(BaseSchema):
     nome = fields.String()
     motorista_padrao_id = fields.String(allow_none=True)
     veiculo_padrao_id = fields.String(allow_none=True)
+    duracao_estimada_minutos = fields.Integer(
+        allow_none=True, validate=validate.Range(min=1, max=1440)
+    )
 
 
 class RotaInscricaoRequestSchema(BaseSchema):
@@ -87,6 +93,7 @@ class RotaResponseSchema(BaseSchema):
     prefeitura_id = fields.String()
     municipio_nome = fields.Method("get_municipio_nome")
     municipio_uf = fields.Method("get_municipio_uf")
+    duracao_estimada_minutos = fields.Integer()
 
     def get_motorista_id(self, obj):
         return str(obj.motorista_padrao_id) if obj.motorista_padrao_id else None

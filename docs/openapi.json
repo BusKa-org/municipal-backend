@@ -1391,6 +1391,10 @@
     },
     "RotaCreateRequest": {
       "properties": {
+        "duracao_estimada_minutos": {
+          "description": "Duração estimada da viagem em minutos (1 a 1440). Motorista e ônibus ficam ocupados da saída até saída + duração; nulo usa VIAGEM_DURACAO_PADRAO_MINUTOS",
+          "type": "integer"
+        },
         "horarios": {
           "description": "Grade de horários",
           "items": {
@@ -1425,6 +1429,10 @@
     },
     "RotaDetailResponse": {
       "properties": {
+        "duracao_estimada_minutos": {
+          "description": "Duração estimada da viagem em minutos; nulo usa o padrão",
+          "type": "integer"
+        },
         "horarios": {
           "items": {
             "$ref": "#/definitions/RotaHorarioResponse"
@@ -1681,6 +1689,10 @@
     },
     "RotaResponse": {
       "properties": {
+        "duracao_estimada_minutos": {
+          "description": "Duração estimada da viagem em minutos; nulo usa o padrão",
+          "type": "integer"
+        },
         "id": {
           "description": "UUID",
           "type": "string"
@@ -1714,6 +1726,10 @@
     },
     "RotaUpdateRequest": {
       "properties": {
+        "duracao_estimada_minutos": {
+          "description": "Duração estimada da viagem em minutos (1 a 1440). Motorista e ônibus ficam ocupados da saída até saída + duração; nulo usa VIAGEM_DURACAO_PADRAO_MINUTOS",
+          "type": "integer"
+        },
         "motorista_padrao_id": {
           "description": "UUID do motorista padrão",
           "type": "string"

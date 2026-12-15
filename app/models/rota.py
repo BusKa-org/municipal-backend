@@ -25,9 +25,18 @@ class Rota(db.Model):
         UUID(as_uuid=True), db.ForeignKey("onibus.id", ondelete="SET NULL")
     )
 
+    # Quanto a viagem ocupa motorista e ônibus. Nulo usa VIAGEM_DURACAO_PADRAO_MINUTOS.
+    duracao_estimada_minutos = db.Column(db.Integer, nullable=True)
+
     created_at = db.Column(db.DateTime(timezone=True), server_default=db.func.now())
     updated_at = db.Column(
         db.DateTime(timezone=True), server_default=db.func.now(), onupdate=db.func.now()
+    )
+
+    __table_args__ = (
+        db.CheckConstraint(
+            "duracao_estimada_minutos BETWEEN 1 AND 1440", name="ck_rota_duracao_estimada"
+        ),
     )
 
     prefeitura = relationship("Prefeitura")
