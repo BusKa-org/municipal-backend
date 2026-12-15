@@ -1,5 +1,22 @@
 # API contracts
 
+Per-endpoint request and response formats live in
+[`openapi.json`](openapi.json) (regenerate with `make docs-openapi`) and in the
+Swagger UI at `/docs`. This file covers the rules shared by every route.
+
+## Error body
+
+Every error answers with the same shape (from `buska_core.error_handlers`):
+
+```json
+{"error": {"code": "NOT_FOUND", "message": "...", "request_id": "...", "details": {}}}
+```
+
+`details` only appears when there is something to show (e.g. field errors on
+`400 VALIDATION_ERROR`, `limit` on `429 RATE_LIMITED`). Errors with status
+`>= 500` always carry a generic message; the real cause is only logged. IDs in
+paths and bodies are UUID strings.
+
 ## Rate limit
 
 Every route is limited by Flask-Limiter. Over the limit, the API answers `429`
@@ -26,7 +43,14 @@ Counting key depends on the route:
   the JWT identity when the request has a valid token, otherwise the connection
   IP (`request.remote_addr`). The app has no `ProxyFix`, so `X-Forwarded-For`
   is ignored; behind a reverse proxy every client would share the proxy's IP,
-  so add `ProxyFix` before putting one in front.
+  so add `ProxyFix` before putting one in front. Production already runs
+  behind nginx: see [issue #109](https://github.com/BusKa-org/municipal-backend/issues/109).
+- `GET /v1/cep/<cep>` also has its own limit in `cep_service.py`: 30 lookups
+  per minute per IP, counted in each process's memory, keyed on the last
+  `X-Forwarded-For` hop (the one our nginx appends) or `remote_addr`.
+- Public invite routes (`/v1/convites/aceite/...`, `/v1/convites/codigo/...`)
+  only get `RATELIMIT_DEFAULT`; wrong PINs are capped by a counter on the invite
+  (`INVITE_PIN_MAX_ATTEMPTS`, default 5), separate for the link and the app code.
 
 E-mails, tokens and IPs only enter the counter keys as an HMAC-SHA256 keyed
 with `RATELIMIT_KEY_SECRET`, or `JWT_SECRET_KEY` when unset (LGPD: no personal data in clear text in the storage).
