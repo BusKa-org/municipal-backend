@@ -43,6 +43,8 @@ class Convite(ConviteMixin, db.Model):
     )
     rota_id = db.Column(UUID(as_uuid=True), db.ForeignKey("rota.id", ondelete="SET NULL"))
 
+    # PIN conferido só com o e-mail, para o cadastro pelo app (o do core exige o token do link).
+    pin_hash_app = db.Column(db.String(64))
     termos_versao = db.Column(db.String(20))
     aluno_id = db.Column(UUID(as_uuid=True), db.ForeignKey("aluno.usuario_id", ondelete="SET NULL"))
 

@@ -17,11 +17,13 @@ from buska_core.notifications import send_email
 from buska_core.transaction import transactional
 from buska_core.validation import validate_cpf, validate_email, validate_password
 from flask import current_app
+from sqlalchemy import and_, or_
 from sqlalchemy.exc import IntegrityError
 
 from app.core.authz import get_gestor_or_403
 from app.extensions import audit_logger
 from app.models.base import db
+from app.models.convite import ENVIADO as CONVITE_ENVIADO, PENDENTE as CONVITE_PENDENTE, Convite
 from app.models.enum import UserRole, UserStatus
 from app.models.geo import Endereco, Instituicao, Ponto
 from app.models.user import Aluno, Gestor, User
@@ -141,6 +143,22 @@ def record_guardian_consent(token: str) -> Aluno:
 # ─── Signup ────────────────────────────────────────────────────────────────────
 
 
+def _tem_convite_aberto(email: str) -> bool:
+    """Pendente ainda não saiu; enviado vale até expirar."""
+    return (
+        db.session.query(Convite.id)
+        .filter(
+            Convite.email == email,
+            or_(
+                Convite.status == CONVITE_PENDENTE,
+                and_(Convite.status == CONVITE_ENVIADO, Convite.expira_em > datetime.now(UTC)),
+            ),
+        )
+        .first()
+        is not None
+    )
+
+
 def auto_cadastro(data: dict[str, Any]) -> Aluno:
     """
     Aluno se cadastra sozinho.
@@ -164,6 +182,11 @@ def auto_cadastro(data: dict[str, Any]) -> Aluno:
 
     if db.session.query(User).filter(User.email == email).first():
         raise ConflictError("Este e-mail já está cadastrado.", field="email")
+    if _tem_convite_aberto(email):
+        # Quem foi convidado conclui pelo convite: sem conta avulsa e sem o convite travado depois.
+        raise ConflictError(
+            "Você tem um convite. Use o código que chegou no seu e-mail.", field="convite"
+        )
     if db.session.query(User).filter(User.cpf == cpf_clean).first():
         raise ConflictError("Este CPF já está cadastrado.", field="cpf")
 

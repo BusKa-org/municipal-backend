@@ -114,6 +114,11 @@ def _passos_convite(
     )
     if pin:
         passo1 += _bloco_pin(pin)
+        passo1 += (
+            '<p style="margin:0 0 12px 0;font-size:14px;line-height:21px;color:#2B3647;'
+            'text-align:center;">Já instalou o app? Toque em <strong>Recebi um convite</strong> '
+            "e digite o seu e-mail e este código.</p>"
+        )
     if validade:
         passo1 += f'<p style="{cinza}text-align:center;">{escape(validade)}</p>'
     android = _cartao_plataforma(

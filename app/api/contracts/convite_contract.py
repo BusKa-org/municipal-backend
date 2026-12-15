@@ -83,10 +83,19 @@ def register_models(api):
             "email_responsavel": fields.String(description="Obrigatório para menor de 18 anos"),
         },
     )
+    codigo_validar_request = api.model(
+        "ConviteCodigoValidarRequest",
+        {"email": fields.String(required=True), "pin": fields.String(required=True)},
+    )
+    codigo_aceite_request = api.inherit(
+        "ConviteCodigoAceiteRequest", aceite_request, {"email": fields.String(required=True)}
+    )
     return {
         "convite_lote_request": convite_lote_request,
         "convite_lote_response": convite_lote_response,
         "convite_list_response": convite_list_response,
         "validar_pin_request": validar_pin_request,
         "aceite_request": aceite_request,
+        "codigo_validar_request": codigo_validar_request,
+        "codigo_aceite_request": codigo_aceite_request,
     }

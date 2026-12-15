@@ -1,5 +1,6 @@
 """Convites de cadastro de aluno: o gestor pré-cadastra, o aluno conclui pelo link e PIN."""
 
+import hmac
 import os
 from copy import copy
 from datetime import UTC, date, datetime
@@ -9,7 +10,7 @@ from typing import Any
 from buska_core import invites
 from buska_core.auth import hash_password
 from buska_core.config import Settings
-from buska_core.exceptions import ConflictError, NotFoundError, ValidationError
+from buska_core.exceptions import ConflictError, NotFoundError, RateLimitError, ValidationError
 from buska_core.transaction import transactional
 from buska_core.validation import validate_cpf, validate_email, validate_password, validate_uuid
 from flask import current_app
@@ -46,6 +47,8 @@ TERMOS_DE_USO_TEXTO = (
     "as viagens) para organizar o transporte escolar do seu município. Esta é a versão de "
     "demonstração."
 )
+
+CODIGO_INVALIDO = "E-mail ou código incorreto. Confira o e-mail do convite."
 
 ENDERECO_CAMPOS = {
     "obrigatorios": ["logradouro", "numero", "bairro", "cidade", "estado"],
@@ -315,11 +318,63 @@ def cancelar_convite(gestor_id: str, convite_id: str) -> None:
 # ─── Aluno convidado: PIN e aceite ─────────────────────────────────────────────
 
 
+def _hash_pin_app(settings: Settings, convite: Convite, pin: str) -> str:
+    # Amarrado ao token_hash: um reenvio troca o token e invalida também o PIN antigo no app.
+    return invites.hash_pin(settings.INVITE_PIN_SECRET, convite.token_hash, pin)
+
+
+def _convite_por_codigo(email: str, pin: str, settings: Settings) -> Convite:
+    """Pelo app: o convite enviado deste e-mail, travado como no core, com o PIN conferido.
+
+    E-mail sem convite e PIN errado dão o mesmo erro, para não revelar quem foi convidado.
+    """
+    convite = (
+        Convite.query.filter(
+            Convite.email == email.strip().lower(),
+            Convite.status == ENVIADO,
+            Convite.expira_em > datetime.now(UTC),
+            Convite.pin_hash_app.isnot(None),
+        )
+        .order_by(Convite.enviado_em.desc())
+        .with_for_update()
+        .populate_existing()
+        .first()
+    )
+    if convite is None:
+        db.session.rollback()
+        raise ValidationError(CODIGO_INVALIDO)
+    if convite.pin_tentativas >= settings.INVITE_PIN_MAX_ATTEMPTS:
+        db.session.rollback()
+        raise RateLimitError(invites.MSG_PIN_LOCKED)
+    if hmac.compare_digest(convite.pin_hash_app, _hash_pin_app(settings, convite, pin)):
+        return convite
+
+    # A trava da linha serializa as tentativas: o contador não perde incremento.
+    with transactional(db.session):
+        convite.pin_tentativas += 1
+    if convite.pin_tentativas >= settings.INVITE_PIN_MAX_ATTEMPTS:
+        raise RateLimitError(invites.MSG_PIN_LOCKED)
+    raise ValidationError(CODIGO_INVALIDO)
+
+
 def validar_pin(token: str, pin: str) -> dict[str, Any]:
     """Só depois do PIN correto devolve os dados do convite e os termos de uso."""
     convite = invites.verify_pin(db.session, Convite, token, pin, convite_settings())
+    resposta = _dados_do_convite(convite)
+    db.session.rollback()  # só leitura: solta a trava FOR UPDATE do verify_pin
+    return resposta
 
-    resposta: dict[str, Any] = {
+
+def validar_codigo(email: str, pin: str) -> dict[str, Any]:
+    """Pelo app: e-mail e PIN do convite no lugar do link."""
+    convite = _convite_por_codigo(email, pin, convite_settings())
+    resposta = _dados_do_convite(convite)
+    db.session.rollback()  # só leitura: solta a trava FOR UPDATE
+    return resposta
+
+
+def _dados_do_convite(convite: Convite) -> dict[str, Any]:
+    return {
         "nome": convite.nome,
         "email": convite.email,
         "telefone": convite.telefone,
@@ -331,8 +386,6 @@ def validar_pin(token: str, pin: str) -> dict[str, Any]:
         "termos_versao": TERMOS_DE_USO_VERSAO,
         "termos_texto": TERMOS_DE_USO_TEXTO,
     }
-    db.session.rollback()  # só leitura: solta a trava FOR UPDATE do verify_pin
-    return resposta
 
 
 def _criar_aluno(convite: Convite, dados: dict[str, Any]) -> tuple[Aluno, str]:
@@ -386,6 +439,7 @@ def _criar_aluno(convite: Convite, dados: dict[str, Any]) -> tuple[Aluno, str]:
 
     convite.termos_versao = TERMOS_DE_USO_VERSAO
     convite.aluno_id = aluno.id
+    convite.pin_hash_app = None
     return aluno, str(convite.id)
 
 
@@ -399,7 +453,21 @@ def aceitar_convite(token: str, dados: dict[str, Any]) -> Aluno:
         settings=convite_settings(),
         on_accept=lambda convite: _criar_aluno(convite, dados),
     )
+    return _depois_do_aceite(aluno, convite_id)
 
+
+def aceitar_codigo(email: str, dados: dict[str, Any]) -> Aluno:
+    """Pelo app: cria o Aluno com e-mail e PIN. Faz o que o accept do core faz, sem o token."""
+    convite = _convite_por_codigo(email, dados["pin"], convite_settings())
+    with transactional(db.session):
+        aluno, convite_id = _criar_aluno(convite, dados)
+        convite.status = ACEITO
+        convite.aceito_em = datetime.now(UTC)
+        convite.pin_hash = None
+    return _depois_do_aceite(aluno, convite_id)
+
+
+def _depois_do_aceite(aluno: Aluno, convite_id: str) -> Aluno:
     if aluno.is_minor:
         aluno_service.enviar_email_consentimento_responsavel(aluno)
 
@@ -416,7 +484,12 @@ def aceitar_convite(token: str, dados: dict[str, Any]) -> Aluno:
 
 
 def _montar_email(settings: Settings, convite: Convite, link: str, pin: str) -> invites.InviteEmail:
-    """Assunto, texto simples e HTML do convite."""
+    """Assunto, texto simples e HTML do convite. Grava também o PIN do app, que só existe aqui.
+
+    shortcut: em desenvolvimento sem e-mail o core não chama o render, então o convite só vale
+    pelo link; o certo é o core expor um gancho na emissão do PIN.
+    """
+    convite.pin_hash_app = _hash_pin_app(settings, convite, pin)
     assunto = "Seu convite para o BusKá"
     url_web = settings.FRONTEND_URL.strip().rstrip("/")
     url_apk = f"{url_web}/buska.apk"
@@ -430,6 +503,7 @@ def _montar_email(settings: Settings, convite: Convite, link: str, pin: str) -> 
         "Abra o link e informe o código de acesso (PIN). O código é pessoal.\n"
         f"Link: {link}\n"
         f"Código de acesso (PIN): {pin}\n"
+        "Já instalou o app? Toque em Recebi um convite e digite o seu e-mail e este código.\n"
         f"O convite vale por {settings.INVITE_TTL_DAYS} dias. "
         "Se você não esperava este e-mail, ignore esta mensagem.\n\n"
         "2. Instale o BusKá\n"

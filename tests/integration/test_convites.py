@@ -37,7 +37,9 @@ def _lote(gestor, convites):
 
 def _enviar(_db, convite):
     """Faz o que o job de envio faz: gera link e PIN e marca ENVIADO."""
-    token, pin = invites.issue_credentials(convite, convite_service.convite_settings())
+    settings = convite_service.convite_settings()
+    token, pin = invites.issue_credentials(convite, settings)
+    convite.pin_hash_app = convite_service._hash_pin_app(settings, convite, pin)
     convite.status = ENVIADO
     _db.session.commit()
     return token, pin
@@ -375,3 +377,76 @@ def test_expirar_marca_status(gestor, _db):
     gestor.client.get("/v1/convites/")
     _db.session.refresh(convite)
     assert convite.status == EXPIRADO
+
+
+# ─── Pelo app: e-mail e PIN no lugar do link ───────────────────────────────────
+
+
+def _codigo(client, email, pin):
+    return client.post("/v1/convites/codigo/validar", json={"email": email, "pin": pin})
+
+
+def test_codigo_valida_com_email_e_pin(gestor, client, _db):
+    _, _, pin = _convite_enviado(_db, gestor)
+
+    r = _codigo(client, "ANA@exemplo.test ", pin)
+
+    assert r.status_code == 200, r.get_data(as_text=True)
+    assert r.get_json()["nome"] == "Ana Souza"
+
+
+def test_codigo_errado_e_email_sem_convite_dao_o_mesmo_erro(gestor, client, _db):
+    _convite_enviado(_db, gestor)
+
+    errado = _codigo(client, "ana@exemplo.test", "000000")
+    sem_convite = _codigo(client, "ninguem@exemplo.test", "000000")
+
+    assert errado.status_code == sem_convite.status_code == 400
+    assert errado.get_json()["error"]["message"] == sem_convite.get_json()["error"]["message"]
+
+
+def test_codigo_bloqueia_depois_de_5_erros(gestor, client, _db):
+    _, _, pin = _convite_enviado(_db, gestor)
+    for _ in range(4):
+        assert _codigo(client, "ana@exemplo.test", "000000").status_code == 400
+
+    assert _codigo(client, "ana@exemplo.test", "000000").status_code == 429
+    assert _codigo(client, "ana@exemplo.test", pin).status_code == 429
+
+
+def test_codigo_antigo_para_de_valer_depois_do_reenvio(gestor, client, _db):
+    convite, _, pin = _convite_enviado(_db, gestor)
+    gestor.client.post(f"/v1/convites/{convite.id}/reenviar")
+    _enviar(_db, convite)
+
+    assert _codigo(client, "ana@exemplo.test", pin).status_code == 400
+
+
+def test_aceite_pelo_app_cria_aluno(gestor, client, _db):
+    convite, _, pin = _convite_enviado(_db, gestor)
+    corpo = {
+        "email": "ana@exemplo.test",
+        "pin": pin,
+        "senha": "SenhaForte123",
+        "cpf": CPF_A,
+        "data_nascimento": ADULTO,
+        "aceite_termos": True,
+        "endereco": ENDERECO,
+    }
+
+    r = client.post("/v1/convites/codigo/aceite", json=corpo)
+
+    assert r.status_code == 201, r.get_data(as_text=True)
+    assert r.get_json()["status"] == "ACTIVE"
+    _db.session.refresh(convite)
+    assert convite.status == ACEITO and convite.pin_hash_app is None
+    assert client.post("/v1/convites/codigo/aceite", json=corpo).status_code == 400
+
+
+def test_link_e_codigo_aceitam_o_mesmo_pin(gestor, client, _db):
+    _, token, pin = _convite_enviado(_db, gestor)
+
+    pelo_link = client.post(f"/v1/convites/aceite/{token}/validar", json={"pin": pin})
+    pelo_app = _codigo(client, "ana@exemplo.test", pin)
+
+    assert pelo_link.status_code == pelo_app.status_code == 200
