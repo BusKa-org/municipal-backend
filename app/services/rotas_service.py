@@ -31,7 +31,7 @@ from app.models.rota import (
 )
 from app.models.user import User
 from app.models.viagem import Viagem
-from app.services.viagens_service import gerar_viagens_da_rota
+from app.services.viagens_service import exigir_alocacao_possivel, gerar_viagens_da_rota
 
 logger = logging.getLogger(__name__)
 
@@ -650,6 +650,13 @@ def update_rota(user_id: str, rota_id: str, data: dict[str, Any]) -> Rota:
                     viagem.motorista_id = rota.motorista_padrao_id
                 if "veiculo_padrao_id" in data:
                     viagem.veiculo_id = rota.veiculo_padrao_id
+                exigir_alocacao_possivel(
+                    viagem.data,
+                    viagem.horario_rota,
+                    viagem.motorista_id,
+                    viagem.veiculo_id,
+                    viagem.id,
+                )
 
     audit_logger.log_user_action(
         action="update",
