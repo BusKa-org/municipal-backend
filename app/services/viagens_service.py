@@ -20,7 +20,7 @@ from sqlalchemy.orm import contains_eager, joinedload, selectinload
 from app.core.authz import exigir_motorista_e_onibus_da_prefeitura
 from app.extensions import audit_logger, scheduler
 from app.models.base import db
-from app.models.enum import DiaDaSemana, SentidoViagem, StatusViagem, UserRole
+from app.models.enum import DiaDaSemana, SentidoViagem, StatusViagem, UserRole, UserStatus
 from app.models.geo import Instituicao, Ponto
 from app.models.rota import (
     DiasOperacao,
@@ -546,6 +546,98 @@ def listar_pontos_embarque(user_id: str, viagem_id: str) -> list[dict]:
     return resultado
 
 
+def _resolver_horario(rota: Rota, dia: DiaDaSemana, horario_rota_id: Any) -> HorarioRota:
+    """Horário da rota no dia da semana: o pedido, ou o único que houver.
+
+    Raises: NotFoundError, ValidationError
+    """
+    if horario_rota_id is None:
+        candidatos = (
+            db.session.query(HorarioRota)
+            .join(DiasOperacao)
+            .filter(HorarioRota.rota_id == rota.id, DiasOperacao.dia == dia)
+            .order_by(HorarioRota.horario_saida, HorarioRota.id)
+            .all()
+        )
+        if not candidatos:
+            raise NotFoundError(
+                f"Horário não encontrado para a rota {rota.nome} no dia {dia.value}"
+            )
+        if len(candidatos) > 1:
+            opcoes = [
+                {
+                    "id": str(h.id),
+                    "sentido": h.sentido.value,
+                    "horario_saida": h.horario_saida.strftime("%H:%M"),
+                }
+                for h in candidatos
+            ]
+            raise ValidationError(
+                f"A rota tem {len(candidatos)} horários em {dia.value}; informe horario_rota_id",
+                details={"horarios": opcoes},
+            )
+        return candidatos[0]
+
+    horario = db.session.get(HorarioRota, horario_rota_id)
+    if not horario or horario.rota_id != rota.id:
+        raise NotFoundError("Horário não encontrado nesta rota")
+    if not any(d.dia == dia for d in horario.dias):
+        raise ValidationError(f"O horário informado não opera em {dia.value}")
+    return horario
+
+
+def exigir_alocacao_possivel(
+    data_viagem: date,
+    horario: HorarioRota,
+    motorista_id: Any,
+    veiculo_id: Any,
+    viagem_id: Any = None,
+) -> None:
+    """O motorista e o ônibus podem fazer esta viagem neste dia e horário?
+
+    Toda criação de viagem e troca de motorista/ônibus passa por aqui.
+    Raises: ValidationError, ConflictError
+    """
+    if data_viagem < date.today():
+        raise ValidationError("Não é possível gerar viagem para uma data passada")
+    if not veiculo_id:
+        raise ValidationError("A viagem precisa de ônibus; defina o ônibus padrão da rota")
+    if motorista_id:
+        motorista = db.session.get(User, motorista_id)
+        # Só DISABLED: nenhum fluxo ativa motorista, então os reais ficam em PENDING_SIGNUP.
+        if motorista is not None and motorista.status == UserStatus.DISABLED:
+            raise ValidationError("Motorista desativado não pode receber viagens")
+
+    # shortcut: lê e depois grava, sem trava; duas gerações simultâneas podem passar juntas.
+    # Basta para um gestor e um job noturno; se a geração ficar concorrente, use advisory lock.
+    mesmo_recurso = [Viagem.veiculo_id == veiculo_id]
+    if motorista_id:
+        mesmo_recurso.append(Viagem.motorista_id == motorista_id)
+    choque = (
+        db.session.query(Viagem.motorista_id, Rota.nome)
+        .join(HorarioRota, Viagem.horario_rota_id == HorarioRota.id)
+        .join(Rota, HorarioRota.rota_id == Rota.id)
+        .filter(
+            Viagem.data == data_viagem,
+            HorarioRota.horario_saida == horario.horario_saida,
+            Viagem.status != StatusViagem.CANCELADA,
+            Viagem.id != viagem_id,  # com None vira IS NOT NULL: não exclui nada
+            or_(*mesmo_recurso),
+        )
+        .first()
+    )
+    if choque:
+        quem = (
+            "O motorista"
+            if motorista_id and str(choque.motorista_id) == str(motorista_id)
+            else "O ônibus"
+        )
+        raise ConflictError(
+            f"{quem} já tem viagem em {data_viagem:%d/%m/%Y} às "
+            f"{horario.horario_saida:%H:%M} na rota {choque.nome}"
+        )
+
+
 def gerar_viagem(user_id: str, data_input: dict) -> Viagem:
     """
     Gera UMA viagem para UMA rota específica (Modo Manual).
@@ -569,18 +661,12 @@ def gerar_viagem(user_id: str, data_input: dict) -> Viagem:
 
     if rota.prefeitura_id != user.prefeitura_id:
         raise ForbiddenError("Acesso negado")
+    # O formulário não manda motorista: sem o padrão da rota a viagem nascia sem ninguém.
+    motorista_id = motorista_id or rota.motorista_padrao_id
     exigir_motorista_e_onibus_da_prefeitura(user.prefeitura_id, motorista_id, None)
 
     dia_semana = _get_dia_semana_enum(data_viagem)
-
-    horario_selecionado = (
-        db.session.query(HorarioRota)
-        .join(DiasOperacao)
-        .filter(HorarioRota.rota_id == rota.id, DiasOperacao.dia == dia_semana)
-        .first()
-    )
-    if not horario_selecionado:
-        raise NotFoundError(f"Horário não encontrado para a rota {rota.nome} no dia {dia_semana}")
+    horario_selecionado = _resolver_horario(rota, dia_semana, data_input.get("horario_rota_id"))
 
     existente = (
         db.session.query(Viagem.id)
@@ -591,6 +677,8 @@ def gerar_viagem(user_id: str, data_input: dict) -> Viagem:
         raise ConflictError(
             f"Viagem já gerada para este dia/horário: {data_viagem} {horario_selecionado.horario_saida.strftime('%H:%M')}"
         )
+
+    exigir_alocacao_possivel(data_viagem, horario_selecionado, motorista_id, rota.veiculo_padrao_id)
 
     with transactional(db.session):
         nova_viagem = Viagem(
@@ -624,24 +712,29 @@ def gerar_viagens_em_lote(user_id: str, data_viagem: date) -> dict[str, Any]:
 
     with transactional(db.session):
         for rota in rotas:
-            criadas = _criar_viagens_da_rota_no_dia(rota, data_viagem)
+            criadas, puladas = _criar_viagens_da_rota_no_dia(rota, data_viagem)
             relatorio["viagens_criadas"] += len(criadas)
-            relatorio["detalhes"].extend(criadas)
+            relatorio["detalhes"].extend(criadas + puladas)
 
         return relatorio
 
 
-def _criar_viagens_da_rota_no_dia(rota: Rota, data_viagem: date) -> list[str]:
-    """Cria as viagens que faltam da rota naquele dia. Devolve uma linha por viagem criada."""
+def _criar_viagens_da_rota_no_dia(rota: Rota, data_viagem: date) -> tuple[list[str], list[str]]:
+    """Cria as viagens que faltam da rota naquele dia. Devolve uma linha por viagem criada e pulada.
+
+    Viagem impossível é pulada e relatada, não derruba o lote do dia.
+    """
     dia_semana = _get_dia_semana_enum(data_viagem)
     horarios_validos = (
         db.session.query(HorarioRota)
         .join(DiasOperacao)
         .filter(HorarioRota.rota_id == rota.id, DiasOperacao.dia == dia_semana)
+        .order_by(HorarioRota.horario_saida, HorarioRota.id)
         .all()
     )
 
     criadas: list[str] = []
+    puladas: list[str] = []
     for horario in horarios_validos:
         existe = (
             db.session.query(Viagem.id)
@@ -649,6 +742,16 @@ def _criar_viagens_da_rota_no_dia(rota: Rota, data_viagem: date) -> list[str]:
             .first()
         )
         if existe:
+            continue
+
+        try:
+            exigir_alocacao_possivel(
+                data_viagem, horario, rota.motorista_padrao_id, rota.veiculo_padrao_id
+            )
+        except (ValidationError, ConflictError) as e:
+            linha = f"Viagem pulada: {rota.nome} - {horario.horario_saida}: {e.message}"
+            logger.warning(linha)
+            puladas.append(linha)
             continue
 
         try:
@@ -671,7 +774,7 @@ def _criar_viagens_da_rota_no_dia(rota: Rota, data_viagem: date) -> list[str]:
 
         criadas.append(f"Viagem criada: {rota.nome} - {horario.horario_saida}")
 
-    return criadas
+    return criadas, puladas
 
 
 def gerar_viagens_da_rota(rota_id: Any, dias_futuros: int = 14) -> int:
@@ -687,7 +790,8 @@ def gerar_viagens_da_rota(rota_id: Any, dias_futuros: int = 14) -> int:
     total = 0
     with transactional(db.session):
         for i in range(dias_futuros):
-            total += len(_criar_viagens_da_rota_no_dia(rota, hoje + timedelta(days=i)))
+            criadas, _ = _criar_viagens_da_rota_no_dia(rota, hoje + timedelta(days=i))
+            total += len(criadas)
     return total
 
 
