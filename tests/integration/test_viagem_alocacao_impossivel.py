@@ -16,8 +16,6 @@ from tests.integration.test_viagens_service_characterization import _horario_ope
 
 pytestmark = pytest.mark.integration
 
-AMANHA = date.today() + timedelta(days=1)
-
 
 def _outra_rota(_db, prefeitura, motorista_id, onibus_id=None):
     if onibus_id is None:
@@ -33,12 +31,17 @@ def _outra_rota(_db, prefeitura, motorista_id, onibus_id=None):
     return r
 
 
-def _gerar(gestor, rota, data=AMANHA, **extra):
+def _amanha():
+    return date.today() + timedelta(days=1)
+
+
+def _gerar(gestor, rota, data=None, **extra):
+    data = data or _amanha()
     return gerar_viagem(str(gestor.user.id), {"rota_id": str(rota.id), "data": data, **extra})
 
 
 def test_gerar_viagem_recusa_motorista_desativado(_db, gestor, rota, motorista):
-    _horario_operando_em(_db, rota, AMANHA)
+    _horario_operando_em(_db, rota, _amanha())
     motorista.user.status = UserStatus.DISABLED
     _db.session.commit()
 
@@ -50,8 +53,8 @@ def test_gerar_viagem_recusa_motorista_ja_ocupado_no_mesmo_horario(
     _db, gestor, prefeitura, rota, motorista
 ):
     outra = _outra_rota(_db, prefeitura, motorista.user.id)
-    _horario_operando_em(_db, rota, AMANHA)
-    _horario_operando_em(_db, outra, AMANHA)
+    _horario_operando_em(_db, rota, _amanha())
+    _horario_operando_em(_db, outra, _amanha())
     _gerar(gestor, outra)
 
     with pytest.raises(ConflictError, match="O motorista já tem viagem"):
@@ -65,8 +68,8 @@ def test_gerar_viagem_recusa_onibus_ja_ocupado_no_mesmo_horario(
     _db.session.add(outro_motorista)
     _db.session.flush()
     outra = _outra_rota(_db, prefeitura, outro_motorista.id, onibus.id)
-    _horario_operando_em(_db, rota, AMANHA)
-    _horario_operando_em(_db, outra, AMANHA)
+    _horario_operando_em(_db, rota, _amanha())
+    _horario_operando_em(_db, outra, _amanha())
     _gerar(gestor, outra)
 
     with pytest.raises(ConflictError, match="O ônibus já tem viagem"):
@@ -84,7 +87,7 @@ def test_gerar_viagem_recusa_data_passada(_db, gestor, rota):
 def test_gerar_viagem_recusa_rota_sem_onibus(_db, gestor, rota):
     rota.veiculo_padrao_id = None
     _db.session.commit()
-    _horario_operando_em(_db, rota, AMANHA)
+    _horario_operando_em(_db, rota, _amanha())
 
     with pytest.raises(ValidationError, match="precisa de ônibus"):
         _gerar(gestor, rota)
@@ -98,12 +101,12 @@ def test_lote_pula_e_relata_viagem_impossivel_sem_derrubar_as_outras(
     sem_onibus.veiculo_padrao_id = None
     _db.session.commit()
     for r in (rota, ocupada, sem_onibus):
-        _horario_operando_em(_db, r, AMANHA)
+        _horario_operando_em(_db, r, _amanha())
 
-    relatorio = gerar_viagens_em_lote(str(gestor.user.id), AMANHA)
+    relatorio = gerar_viagens_em_lote(str(gestor.user.id), _amanha())
 
     assert relatorio["viagens_criadas"] == 1
-    assert Viagem.query.filter_by(data=AMANHA).count() == 1
+    assert Viagem.query.filter_by(data=_amanha()).count() == 1
     puladas = [d for d in relatorio["detalhes"] if d.startswith("Viagem pulada")]
     assert len(puladas) == 2
     assert any("já tem viagem" in d for d in puladas)
@@ -117,8 +120,8 @@ def test_update_rota_recusa_trocar_para_motorista_ocupado_no_mesmo_horario(
     _db.session.add(outro_motorista)
     _db.session.flush()
     outra = _outra_rota(_db, prefeitura, outro_motorista.id)
-    _horario_operando_em(_db, rota, AMANHA)
-    _horario_operando_em(_db, outra, AMANHA)
+    _horario_operando_em(_db, rota, _amanha())
+    _horario_operando_em(_db, outra, _amanha())
     _gerar(gestor, rota)
     _gerar(gestor, outra)
 
