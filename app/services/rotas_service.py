@@ -33,6 +33,7 @@ from app.models.user import User
 from app.models.viagem import Viagem
 from app.services.viagens_service import (
     exigir_alocacao_possivel,
+    exigir_sem_sobreposicao,
     gerar_viagens_da_rota,
     travar_onibus_e_motoristas,
 )
@@ -668,10 +669,16 @@ def update_rota(user_id: str, rota_id: str, data: dict[str, Any]) -> Rota:
                 novos.append((viagem, motorista_id, veiculo_id or rota.veiculo_padrao_id))
             # Trava antes de alterar viagem: a mesma ordem de quem inicia viagem.
             travar_onibus_e_motoristas([n[2] for n in novos], [n[1] for n in novos])
+            # Só a duração mudou: motorista e ônibus seguem os mesmos, basta não sobrepor.
+            exigir = (
+                exigir_alocacao_possivel
+                if {"motorista_padrao_id", "veiculo_padrao_id"} & data.keys()
+                else exigir_sem_sobreposicao
+            )
             for viagem, motorista_id, veiculo_id in novos:
                 viagem.motorista_id = motorista_id
                 viagem.veiculo_id = veiculo_id
-                exigir_alocacao_possivel(
+                exigir(
                     viagem.data,
                     viagem.horario_rota,
                     viagem.motorista_id,

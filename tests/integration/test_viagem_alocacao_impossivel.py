@@ -217,6 +217,17 @@ def test_update_rota_recusa_aumentar_duracao_que_sobrepoe_a_proxima_viagem(
         update_rota(str(gestor.user.id), str(rota.id), {"duracao_estimada_minutos": 90})
 
 
+def test_update_so_da_duracao_nao_reavalia_motorista_desativado(_db, gestor, rota, motorista):
+    _horario_operando_em(_db, rota, _amanha())
+    _gerar(gestor, rota)
+    motorista.user.status = UserStatus.DISABLED
+    _db.session.commit()
+
+    update_rota(str(gestor.user.id), str(rota.id), {"duracao_estimada_minutos": 90})
+
+    assert rota.duracao_estimada_minutos == 90
+
+
 def _em_andamento_e_agendada_hoje(_db, prefeitura, rota, motorista_id, onibus_id=None):
     outra = _outra_rota(_db, prefeitura, motorista_id, onibus_id)
     hoje = date.today()
@@ -260,6 +271,28 @@ def test_iniciar_recusa_onibus_ja_em_viagem_em_andamento(_db, gestor, prefeitura
 
     with pytest.raises(ConflictError, match="O ônibus já está em outra viagem em andamento"):
         controlar_viagem(str(gestor.user.id), str(agendada.id), {"acao": "INICIAR"})
+
+
+def test_retomar_cancelada_recusa_quando_outra_viagem_ocupou_o_horario(
+    _db, gestor, prefeitura, rota, motorista
+):
+    hoje = date.today()
+    h_rota = _horario_operando_em(_db, rota, hoje, hora=time(23, 0))
+    cancelada = Viagem(
+        data=hoje,
+        horario_rota_id=h_rota.id,
+        motorista_id=rota.motorista_padrao_id,
+        veiculo_id=rota.veiculo_padrao_id,
+        status=StatusViagem.CANCELADA,
+    )
+    _db.session.add(cancelada)
+    _db.session.commit()
+    outra = _outra_rota(_db, prefeitura, motorista.user.id)
+    _horario_operando_em(_db, outra, hoje, hora=time(23, 30))
+    _gerar(gestor, outra, hoje)
+
+    with pytest.raises(ConflictError, match="O motorista já tem viagem"):
+        controlar_viagem(str(gestor.user.id), str(cancelada.id), {"acao": "INICIAR"})
 
 
 def test_geracao_concorrente_espera_a_trava_e_ve_a_viagem_da_outra(

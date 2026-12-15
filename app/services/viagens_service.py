@@ -646,6 +646,23 @@ def exigir_alocacao_possivel(
         if motorista is not None and motorista.status == UserStatus.DISABLED:
             raise ValidationError("Motorista desativado não pode receber viagens")
 
+    exigir_sem_sobreposicao(data_viagem, horario, motorista_id, veiculo_id, viagem_id)
+
+
+def exigir_sem_sobreposicao(
+    data_viagem: date,
+    horario: HorarioRota,
+    motorista_id: Any,
+    veiculo_id: Any,
+    viagem_id: Any = None,
+) -> None:
+    """Só a parte de exigir_alocacao_possivel que olha as outras viagens.
+
+    Raises: ConflictError
+    """
+    mesmo_recurso = _mesmo_recurso(motorista_id, veiculo_id)
+    if not mesmo_recurso:
+        return
     travar_onibus_e_motoristas([veiculo_id], [motorista_id])
     inicio = datetime.combine(data_viagem, horario.horario_saida)
     fim = inicio + _duracao(horario.rota.duracao_estimada_minutos)
@@ -664,7 +681,7 @@ def exigir_alocacao_possivel(
             Viagem.data.between(data_viagem - timedelta(days=1), data_viagem + timedelta(days=1)),
             Viagem.status.in_((StatusViagem.AGENDADA, StatusViagem.EM_ANDAMENTO)),
             Viagem.id != viagem_id,  # com None vira IS NOT NULL: não exclui nada
-            or_(*_mesmo_recurso(motorista_id, veiculo_id)),
+            or_(*mesmo_recurso),
         )
         .order_by(Viagem.data, HorarioRota.horario_saida)
         .all()
@@ -959,6 +976,15 @@ def controlar_viagem(user_id: str, viagem_id: str, data: dict[str, Any]) -> Viag
                 raise ValidationError("A viagem só pode ser iniciada no dia dela")
             if (viagem.veiculo_id, viagem.motorista_id) != recursos:
                 raise ConflictError("A viagem trocou de motorista ou ônibus agora; tente de novo")
+            if era_cancelada:
+                # Cancelada liberou motorista e ônibus; outra viagem pode ter ocupado o horário.
+                exigir_sem_sobreposicao(
+                    viagem.data,
+                    viagem.horario_rota,
+                    viagem.motorista_id,
+                    viagem.veiculo_id,
+                    viagem.id,
+                )
             mesmo_recurso = _mesmo_recurso(viagem.motorista_id, viagem.veiculo_id)
             ocupado = mesmo_recurso and (
                 db.session.query(Viagem.motorista_id)
