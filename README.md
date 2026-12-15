@@ -16,6 +16,9 @@ API Flask para gerenciamento de rotas e viagens de transporte escolar.
 git clone https://github.com/BusKa-org/municipal-backend.git
 cd municipal-backend
 
+# O Makefile lê o .env: crie antes de qualquer `make`
+cp .env.example .env
+
 # Setup completo (venv + dependências + banco) e sobe o servidor
 chmod +x setup.sh
 ./setup.sh
@@ -34,6 +37,7 @@ A API estará disponível em: **http://localhost:5000/docs**
 # 1. Criar ambiente virtual
 python3 -m venv .venv
 source .venv/bin/activate
+cp .env.example .env   # o Makefile lê o .env
 
 # 2. Instalar dependências (baixa antes o wheel do buska-core da versão em
 #    .buska-core-version para vendor/; precisa de `gh auth login` uma vez)
@@ -230,7 +234,8 @@ ansible-playbook ansible/deploy-prod.yml
 ### Docker Local
 
 ```bash
-make docker-build
+make docker-build   # gera a imagem buska-backend:latest
+# o docker-compose.prod.yml usa ${API_IMAGE}: ponha API_IMAGE=buska-backend:latest no .env.prod
 make docker-up
 ```
 
