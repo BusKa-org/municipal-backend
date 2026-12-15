@@ -1117,10 +1117,6 @@
     },
     "OnibusResponse": {
       "properties": {
-        "ano": {
-          "description": "Ano",
-          "type": "integer"
-        },
         "capacidade": {
           "description": "Capacidade",
           "type": "integer"
@@ -2364,7 +2360,7 @@
     }
   },
   "info": {
-    "description": "\n## Sistema de Gerenciamento de Transporte Escolar\n\nAPI para gerenciamento de rotas, viagens e alunos do transporte escolar municipal.\n\n### Autenticação\nTodos os endpoints (exceto `/auth/login`) requerem autenticação JWT.\nInclua o header: `Authorization: Bearer <seu_token>`\n\n### Roles\n- **ALUNO**: Visualiza rotas, confirma presença em viagens\n- **MOTORISTA**: Gerencia viagens atribuídas, inicia/finaliza trajetos\n- **GESTOR**: Acesso completo à prefeitura (CRUD de rotas, motoristas, relatórios)\n        ",
+    "description": "\n## Sistema de Gerenciamento de Transporte Escolar\n\nAPI para gerenciamento de rotas, viagens e alunos do transporte escolar municipal.\n\n### Autenticação\nA maioria dos endpoints exige JWT. Inclua o header: `Authorization: Bearer <seu_token>`\n(o site usa o mesmo token em cookie httpOnly).\n\nPúblicos (sem token): login, logout, forgot/reset password, cadastro de aluno\n(`/alunos/signup`), consentimento do responsável, aceite e validação de convite\n(link e código), consulta de CEP e `/instituicoes/public`.\n\n### Roles\n- **ALUNO**: Visualiza rotas, confirma presença em viagens\n- **MOTORISTA**: Gerencia viagens atribuídas, inicia/finaliza trajetos\n- **GESTOR**: Acesso completo à prefeitura (CRUD de rotas, motoristas, relatórios)\n        ",
     "title": "BusKá API",
     "version": "1.0.0"
   },
