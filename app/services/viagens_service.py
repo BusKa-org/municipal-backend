@@ -614,7 +614,11 @@ def travar_onibus_e_motoristas(veiculo_ids: list[Any], motorista_ids: list[Any])
     lock_rows(
         db.session,
         *[(Onibus.id, i) for i in sorted({str(i) for i in veiculo_ids if i})],
-        *[(Motorista.usuario_id, i) for i in sorted({str(i) for i in motorista_ids if i})],
+        # A coluna da tabela, não do mapper: pelo mapper o SELECT junta `usuario` e trava ela também.
+        *[
+            (Motorista.__table__.c.usuario_id, i)
+            for i in sorted({str(i) for i in motorista_ids if i})
+        ],
     )
 
 
