@@ -244,6 +244,35 @@ jobs:
       - name: "Install dependencies (dev)"
         run: uv sync --frozen --dev
 
+      # Push roda a suíte toda e salva qual teste rodou qual código (o mapa de testes).
+      # PR lê o mapa mais novo e roda só os testes que a mudança alcança.
+      - name: "Restore test map"
+        if: github.event_name == 'pull_request'
+        uses: actions/cache/restore@v4
+        with:
+          path: .testmap
+          key: testmap-${{ github.sha }}
+          restore-keys: testmap-
+
+      - name: "Select tests"
+        id: select
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            uv run python scripts/select_tests.py .testmap > selected.txt
+          else
+            echo ALL > selected.txt
+          fi
+          echo "Selected tests:"
+          cat selected.txt
+          if [ "$(head -n1 selected.txt)" = "ALL" ]; then
+            echo "mode=full" >> "$GITHUB_OUTPUT"
+          elif grep -q . selected.txt; then
+            echo "mode=partial" >> "$GITHUB_OUTPUT"
+            echo "count=$(grep -c . selected.txt)" >> "$GITHUB_OUTPUT"
+          else
+            echo "mode=none" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: "Wait for PostgreSQL"
         run: |
           until pg_isready -h localhost -p 5432 -U buska_user -d buska_db; do
@@ -252,21 +281,26 @@ jobs:
           done
 
       # A suíte roda create_all/drop_all, então precisa de um banco descartável.
-      # O serviço só cria o buska_db; o buska_test nasce aqui, com as extensões
-      # que o database/init.sql dá ao banco local.
+      # O serviço só cria o buska_db; os bancos de teste nascem aqui, com as extensões
+      # que o database/init.sql dá ao banco local. Um por worker do xdist (buska_test_gw0,
+      # gw1...): um por CPU, como o `-n $(nproc)` do pytest.
       - name: "Create test database"
         env:
           PGPASSWORD: buska_pass
         run: |
-          psql -h localhost -p 5432 -U buska_user -d buska_db \
-            -c "CREATE DATABASE buska_test OWNER buska_user ENCODING 'UTF8'"
-          psql -h localhost -p 5432 -U buska_user -d buska_test -q \
-            -c "CREATE EXTENSION IF NOT EXISTS postgis" \
-            -c "CREATE EXTENSION IF NOT EXISTS postgis_topology" \
-            -c 'CREATE EXTENSION IF NOT EXISTS "uuid-ossp"'
+          for i in $(seq 0 $(($(nproc) - 1))); do
+            DB="buska_test_gw$i"
+            psql -h localhost -p 5432 -U buska_user -d buska_db \
+              -c "CREATE DATABASE $DB OWNER buska_user ENCODING 'UTF8'"
+            psql -h localhost -p 5432 -U buska_user -d "$DB" -q \
+              -c "CREATE EXTENSION IF NOT EXISTS postgis" \
+              -c "CREATE EXTENSION IF NOT EXISTS postgis_topology" \
+              -c 'CREATE EXTENSION IF NOT EXISTS "uuid-ossp"'
+          done
 
       - name: "Run Integration (DB) with Coverage"
         id: coverage
+        if: steps.select.outputs.mode != 'none'
         env:
           ENV: test
           DB_USER: buska_user
@@ -276,8 +310,17 @@ jobs:
           DB_NAME: buska_test
           JWT_SECRET_KEY: test_secret
         run: |
-          uv run pytest -m "not e2e" \
-            --cov=app --cov-branch --cov-report=term-missing --cov-report=xml --cov-report=html
+          TESTS=()
+          if [ "${{ steps.select.outputs.mode }}" = "partial" ]; then
+            mapfile -t TESTS < selected.txt
+          fi
+          CONTEXT=()
+          if [ "${{ github.event_name }}" = "push" ]; then
+            CONTEXT=(--cov-context=test)
+          fi
+          uv run pytest -m "not e2e" -n "$(nproc)" "${CONTEXT[@]}" \
+            --cov=app --cov-branch --cov-report=term-missing --cov-report=xml --cov-report=html \
+            "${TESTS[@]}"
 
           LINE_COV=$(grep -oP 'line-rate="\K[0-9.]+' coverage.xml | head -1 | awk '{printf "%.0f", $1*100}')
           BRANCH_COV=$(grep -oP 'branch-rate="\K[0-9.]+' coverage.xml | head -1 | awk '{printf "%.0f", $1*100}')
@@ -287,6 +330,20 @@ jobs:
 
           echo "Line coverage: ${LINE_COV}%"
           echo "Branch coverage: ${BRANCH_COV}%"
+
+      - name: "Prepare test map"
+        if: github.event_name == 'push'
+        run: |
+          mkdir -p .testmap
+          cp .coverage .testmap/
+          echo "${{ github.sha }}" > .testmap/sha
+
+      - name: "Save test map"
+        if: github.event_name == 'push'
+        uses: actions/cache/save@v4
+        with:
+          path: .testmap
+          key: testmap-${{ github.sha }}
 
       - name: "Upload Coverage Reports (DB)"
         if: always()
@@ -305,6 +362,19 @@ jobs:
           script: |
             const lineCov = "${{ steps.coverage.outputs.COVERAGE_PERCENT }}";
             const branchCov = "${{ steps.coverage.outputs.BRANCH_COVERAGE_PERCENT }}";
+            const testMode = "${{ steps.select.outputs.mode }}";
+            const testsSummary = {
+              full: "Full suite",
+              partial: "${{ steps.select.outputs.count }} test file(s) affected by the change",
+              none: "No test affected by the change",
+            }[testMode];
+            const banditOutcome = "${{ needs.lint.outputs.bandit_outcome }}";
+            const depsOutcome = "${{ needs.lint.outputs.deps_outcome }}";
+            const banditCount = "${{ needs.lint.outputs.bandit_count }}";
+            const depsCount = "${{ needs.lint.outputs.deps_count }}";
+            const workflow = context.workflow;
+            const sha = context.sha.substring(0, 7);
+            const ref = context.payload.pull_request?.head?.ref || context.ref;
             const banditOutcome = "${{ needs.lint.outputs.bandit_outcome }}";
             const depsOutcome = "${{ needs.lint.outputs.deps_outcome }}";
             const banditCount = "${{ needs.lint.outputs.bandit_count }}";
@@ -347,7 +417,10 @@ jobs:
               "",
               "| Check | Status | Details |",
               "|---|---|---|",
-              `| Coverage | ${status} | Line: **${lineCov}**, Branch: **${branchCov}** |`,
+              `| Tests | ${testsSummary} | |`,
+              testMode === "full"
+                ? `| Coverage | ${status} | Line: **${lineCov}**, Branch: **${branchCov}** |`
+                : "| Coverage | ⏭️ Partial run | Not comparable with the full suite |",
               `| Bandit | ${formatOutcome(banditOutcome)} | ${banditDetails} |`,
               `| Dependencies | ${formatOutcome(depsOutcome)} | ${depsDetails} |`,
               "",
