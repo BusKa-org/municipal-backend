@@ -82,6 +82,9 @@ def test_envio_gera_link_e_pin_que_funcionam(gestor, client, mail, _db):
 
     r = client.post(f"/v1/convites/aceite/{token}/validar", json={"pin": pin})
     assert r.status_code == 200
+    assert "Já instalou o app?" in texto
+    r = client.post("/v1/convites/codigo/validar", json={"email": "ana@exemplo.test", "pin": pin})
+    assert r.status_code == 200
 
 
 def test_reenviar_rotaciona_link_e_pin(gestor, client, mail, _db):

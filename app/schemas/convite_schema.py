@@ -58,3 +58,18 @@ class ConviteAceiteRequestSchema(BaseSchema):
         load_default=None, allow_none=True, validate=validate_optional_cpf
     )
     email_responsavel = fields.Email(load_default=None, allow_none=True)
+    # Instituições marcadas no cadastro (a primeira é a principal). Sem elas, vale a do convite.
+    instituicao_ids = fields.List(
+        fields.String(), load_default=None, allow_none=True, validate=validate.Length(max=12)
+    )
+
+
+class ConviteCodigoValidarRequestSchema(BaseSchema):
+    """Pelo app: e-mail e PIN do convite no lugar do link."""
+
+    email = fields.String(required=True, validate=validate.Length(min=3, max=120))
+    pin = fields.String(required=True, validate=validate.Length(min=1, max=20))
+
+
+class ConviteCodigoAceiteRequestSchema(ConviteAceiteRequestSchema):
+    email = fields.String(required=True, validate=validate.Length(min=3, max=120))

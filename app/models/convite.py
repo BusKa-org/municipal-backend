@@ -13,6 +13,24 @@ from .base import db
 
 STATUS_DO_CONVITE = CONVITE_STATUS
 
+# Rotas além da principal em que o aluno entra ao aceitar: há um motorista por rota, então quem
+# usa o ônibus em horários de motoristas diferentes precisa de várias.
+convite_rota_extra = db.Table(
+    "convite_rota_extra",
+    db.Column(
+        "convite_id",
+        UUID(as_uuid=True),
+        db.ForeignKey("convite.id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    db.Column(
+        "rota_id",
+        UUID(as_uuid=True),
+        db.ForeignKey("rota.id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+)
+
 
 class Convite(ConviteMixin, db.Model):
     """Convite para o aluno concluir o próprio cadastro. Token e PIN só existem em hash."""
@@ -43,9 +61,20 @@ class Convite(ConviteMixin, db.Model):
     )
     rota_id = db.Column(UUID(as_uuid=True), db.ForeignKey("rota.id", ondelete="SET NULL"))
 
+    # PIN conferido só com o e-mail, para o cadastro pelo app (o do core exige o token do link).
+    pin_hash_app = db.Column(db.String(64))
+    # Contador próprio: quem só sabe o e-mail não consegue bloquear o link do aluno.
+    pin_tentativas_app = db.Column(db.Integer, nullable=False, default=0, server_default="0")
     termos_versao = db.Column(db.String(20))
     aluno_id = db.Column(UUID(as_uuid=True), db.ForeignKey("aluno.usuario_id", ondelete="SET NULL"))
 
     ponto = db.relationship("Ponto")
     instituicao = db.relationship("Instituicao")
     rota = db.relationship("Rota")
+    rotas_extras = db.relationship("Rota", secondary=convite_rota_extra)
+
+    @property
+    def rotas(self) -> list:
+        """Todas as rotas do convite, a principal primeiro."""
+        rotas = [self.rota] if self.rota else []
+        return rotas + [r for r in self.rotas_extras if r is not self.rota]

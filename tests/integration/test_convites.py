@@ -11,9 +11,11 @@ from buska_core import invites
 from app.models.convite import ACEITO, CANCELADO, ENVIADO, EXPIRADO, PENDENTE, Convite
 from app.models.enum import TipoInstituicao, UserStatus
 from app.models.geo import Endereco, Instituicao
-from app.models.rota import RotaAluno
+from app.models.rota import RotaAluno, RotaPonto
 from app.models.user import Aluno
 from app.services import convite_service
+from tests.factories.geo_factory import PontoFactory
+from tests.factories.rota_factory import RotaFactory
 from tests.factories.user_factory import AlunoFactory
 
 pytestmark = pytest.mark.integration
@@ -37,7 +39,10 @@ def _lote(gestor, convites):
 
 def _enviar(_db, convite):
     """Faz o que o job de envio faz: gera link e PIN e marca ENVIADO."""
-    token, pin = invites.issue_credentials(convite, convite_service.convite_settings())
+    settings = convite_service.convite_settings()
+    token, pin = invites.issue_credentials(convite, settings)
+    convite.pin_hash_app = convite_service._hash_pin_app(settings, convite, pin)
+    convite.pin_tentativas_app = 0
     convite.status = ENVIADO
     _db.session.commit()
     return token, pin
@@ -158,6 +163,18 @@ def test_reenviar_volta_para_fila_e_invalida_link_antigo(gestor, client, _db):
     assert resp.get_json()["status"] == PENDENTE
     r = client.post(f"/v1/convites/aceite/{token}/validar", json={"pin": pin})
     assert r.status_code == 404
+
+
+def test_reenviar_recusa_email_que_ja_tem_conta(gestor, _db):
+    convite, _, _ = _convite_enviado(_db, gestor)
+    _db.session.add(AlunoFactory(prefeitura_id=gestor.user.prefeitura_id, email="ana@exemplo.test"))
+    _db.session.commit()
+
+    r = gestor.client.post(f"/v1/convites/{convite.id}/reenviar")
+
+    assert r.status_code == 409
+    _db.session.refresh(convite)
+    assert convite.status == ENVIADO
 
 
 def test_cancelar_e_conflito_ao_repetir(gestor, client, _db):
@@ -375,3 +392,209 @@ def test_expirar_marca_status(gestor, _db):
     gestor.client.get("/v1/convites/")
     _db.session.refresh(convite)
     assert convite.status == EXPIRADO
+
+
+# ─── Pelo app: e-mail e PIN no lugar do link ───────────────────────────────────
+
+
+def _codigo(client, email, pin):
+    return client.post("/v1/convites/codigo/validar", json={"email": email, "pin": pin})
+
+
+def test_codigo_valida_com_email_e_pin(gestor, client, _db):
+    _, _, pin = _convite_enviado(_db, gestor)
+
+    r = _codigo(client, "ANA@exemplo.test ", pin)
+
+    assert r.status_code == 200, r.get_data(as_text=True)
+    assert r.get_json()["nome"] == "Ana Souza"
+
+
+def test_codigo_errado_e_email_sem_convite_dao_o_mesmo_erro(gestor, client, _db):
+    _convite_enviado(_db, gestor)
+
+    errado = _codigo(client, "ana@exemplo.test", "000000")
+    sem_convite = _codigo(client, "ninguem@exemplo.test", "000000")
+
+    assert errado.status_code == sem_convite.status_code == 400
+    assert errado.get_json()["error"]["message"] == sem_convite.get_json()["error"]["message"]
+
+
+def test_codigo_bloqueia_depois_de_5_erros_sem_bloquear_o_link(gestor, client, _db):
+    _, token, pin = _convite_enviado(_db, gestor)
+    for _ in range(5):
+        assert _codigo(client, "ana@exemplo.test", "000000").status_code == 400
+
+    bloqueado = _codigo(client, "ana@exemplo.test", pin)
+    sem_convite = _codigo(client, "ninguem@exemplo.test", "000000")
+    assert bloqueado.status_code == sem_convite.status_code == 400
+    assert bloqueado.get_json()["error"]["message"] == sem_convite.get_json()["error"]["message"]
+    assert client.post(f"/v1/convites/aceite/{token}/validar", json={"pin": pin}).status_code == 200
+
+
+def test_codigo_vale_com_convites_do_mesmo_email_em_duas_prefeituras(
+    gestor, other_gestor, client, _db
+):
+    _, _, pin_a = _convite_enviado(_db, gestor)
+    _, _, pin_b = _convite_enviado(_db, other_gestor)
+
+    assert _codigo(client, "ana@exemplo.test", pin_a).status_code == 200
+    assert _codigo(client, "ana@exemplo.test", pin_b).status_code == 200
+
+
+def test_codigo_antigo_para_de_valer_depois_do_reenvio(gestor, client, _db):
+    convite, _, pin = _convite_enviado(_db, gestor)
+    gestor.client.post(f"/v1/convites/{convite.id}/reenviar")
+    _enviar(_db, convite)
+
+    assert _codigo(client, "ana@exemplo.test", pin).status_code == 400
+
+
+def test_aceite_pelo_app_cria_aluno(gestor, client, _db):
+    convite, _, pin = _convite_enviado(_db, gestor)
+    corpo = {
+        "email": "ana@exemplo.test",
+        "pin": pin,
+        "senha": "SenhaForte123",
+        "cpf": CPF_A,
+        "data_nascimento": ADULTO,
+        "aceite_termos": True,
+        "endereco": ENDERECO,
+    }
+
+    r = client.post("/v1/convites/codigo/aceite", json=corpo)
+
+    assert r.status_code == 201, r.get_data(as_text=True)
+    assert r.get_json()["status"] == "ACTIVE"
+    _db.session.refresh(convite)
+    assert convite.status == ACEITO and convite.pin_hash_app is None
+    assert client.post("/v1/convites/codigo/aceite", json=corpo).status_code == 400
+
+
+def test_link_e_codigo_aceitam_o_mesmo_pin(gestor, client, _db):
+    _, token, pin = _convite_enviado(_db, gestor)
+
+    pelo_link = client.post(f"/v1/convites/aceite/{token}/validar", json={"pin": pin})
+    pelo_app = _codigo(client, "ana@exemplo.test", pin)
+
+    assert pelo_link.status_code == pelo_app.status_code == 200
+
+
+# ─── O aluno escolhe as instituições no cadastro ──────────────────────────────
+
+
+def _instituicao_na_rota(_db, prefeitura, rota, nome, na_rota=True):
+    """Instituição com parada; `na_rota=False` cria a parada fora da rota."""
+    ponto = PontoFactory(prefeitura_id=prefeitura.id)
+    _db.session.add(ponto)
+    _db.session.flush()
+    inst = Instituicao(
+        nome=nome,
+        tipo=TipoInstituicao.UNIVERSIDADE_PUBLICA,
+        fonte="MANUAL",
+        codigo_externo=nome,
+        uf="PB",
+        prefeitura_id=prefeitura.id,
+        ponto_id=ponto.id,
+    )
+    _db.session.add(inst)
+    if na_rota:
+        _db.session.add(RotaPonto(rota_id=rota.id, ponto_id=ponto.id, ordem=1))
+    _db.session.commit()
+    return inst
+
+
+def test_validar_lista_so_instituicoes_com_parada_na_rota(gestor, client, prefeitura, rota, _db):
+    central = _instituicao_na_rota(_db, prefeitura, rota, "UEPB - Central de Aulas")
+    _instituicao_na_rota(_db, prefeitura, rota, "Fora da Rota", na_rota=False)
+    _, token, pin = _convite_enviado(_db, gestor, rota_id=str(rota.id))
+
+    r = client.post(f"/v1/convites/aceite/{token}/validar", json={"pin": pin})
+
+    assert r.get_json()["instituicoes_opcoes"] == [{"id": str(central.id), "nome": central.nome}]
+
+
+def test_aceite_grava_as_instituicoes_escolhidas_com_a_primeira_principal(
+    gestor, client, prefeitura, rota, _db
+):
+    senai = _instituicao_na_rota(_db, prefeitura, rota, "Senai")
+    uepb = _instituicao_na_rota(_db, prefeitura, rota, "UEPB - Educação Física")
+    _, token, pin = _convite_enviado(_db, gestor, rota_id=str(rota.id))
+
+    r = _aceite(client, token, pin, instituicao_ids=[str(uepb.id), str(senai.id)])
+
+    assert r.status_code == 201, r.get_data(as_text=True)
+    aluno = _db.session.get(Aluno, r.get_json()["id"])
+    assert aluno.instituicao_id == uepb.id
+    assert [i.id for i in aluno.instituicoes] == [uepb.id, senai.id]
+
+
+def test_aceite_recusa_instituicao_fora_da_rota(gestor, client, prefeitura, rota, _db):
+    fora = _instituicao_na_rota(_db, prefeitura, rota, "Fora da Rota", na_rota=False)
+    _, token, pin = _convite_enviado(_db, gestor, rota_id=str(rota.id))
+
+    r = _aceite(client, token, pin, instituicao_ids=[str(fora.id)])
+
+    assert r.status_code == 400
+    assert Aluno.query.filter_by(email="ana@exemplo.test").first() is None
+
+
+# ─── Rotas extras: o aluno entra em todas ao aceitar ──────────────────────────
+
+
+def _segunda_rota(_db, prefeitura, nome="Galante - Noite"):
+    rota = RotaFactory(
+        prefeitura_id=prefeitura.id, nome=nome, motorista_padrao_id=None, veiculo_padrao_id=None
+    )
+    _db.session.add(rota)
+    _db.session.commit()
+    return rota
+
+
+def test_convite_com_rota_extra_inscreve_o_aluno_nas_duas(gestor, client, prefeitura, rota, _db):
+    outra = _segunda_rota(_db, prefeitura)
+    _, token, pin = _convite_enviado(
+        _db, gestor, rota_id=str(rota.id), rotas_extras_ids=[str(outra.id), str(rota.id)]
+    )
+
+    validar = client.post(f"/v1/convites/aceite/{token}/validar", json={"pin": pin})
+    r = _aceite(client, token, pin)
+
+    assert validar.get_json()["rota_nome"] == f"{rota.nome} e Galante - Noite"
+    assert r.status_code == 201, r.get_data(as_text=True)
+    inscricoes = RotaAluno.query.filter_by(aluno_id=r.get_json()["id"]).all()
+    assert sorted(str(i.rota_id) for i in inscricoes) == sorted([str(rota.id), str(outra.id)])
+
+
+def test_rota_extra_de_outra_prefeitura_invalida_a_linha(gestor, other_prefeitura, rota, _db):
+    de_fora = _segunda_rota(_db, other_prefeitura, "Rota de outra cidade")
+
+    r = _lote(
+        gestor,
+        [
+            {
+                "nome": "Ana Souza",
+                "email": "ana@exemplo.test",
+                "rota_id": str(rota.id),
+                "rotas_extras_ids": [str(de_fora.id)],
+            }
+        ],
+    )
+
+    linha = r.get_json()["items"][0]
+    assert linha["resultado"] == "INVALIDO"
+    assert linha["motivo"] == "Rota inválida"
+
+
+def test_instituicoes_das_rotas_extras_tambem_aparecem(gestor, client, prefeitura, rota, _db):
+    outra = _segunda_rota(_db, prefeitura)
+    _instituicao_na_rota(_db, prefeitura, rota, "UFCG")
+    _instituicao_na_rota(_db, prefeitura, outra, "Unifip")
+    _, token, pin = _convite_enviado(
+        _db, gestor, rota_id=str(rota.id), rotas_extras_ids=[str(outra.id)]
+    )
+
+    validar = client.post(f"/v1/convites/aceite/{token}/validar", json={"pin": pin})
+
+    nomes = [o["nome"] for o in validar.get_json()["instituicoes_opcoes"]]
+    assert sorted(nomes) == ["UFCG", "Unifip"]

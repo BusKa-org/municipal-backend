@@ -42,6 +42,13 @@ parameters:
         nome_responsavel: {type: string}
         cpf_responsavel: {type: string}
         email_responsavel: {type: string}
+        instituicao_ids:
+          type: array
+          items: {type: string}
+          description: |
+            Ids de `instituicoes_opcoes` (as com parada na rota do convite). A
+            primeira é a principal. Sem a lista vale a instituição do convite;
+            id fora das opções responde 400.
 responses:
   201:
     description: Conta criada.

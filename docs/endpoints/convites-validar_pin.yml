@@ -35,6 +35,8 @@ responses:
         endereco_campos:
           obrigatorios: [logradouro, numero, bairro, cidade, estado]
           opcionais: [cep, complemento]
+        instituicoes_opcoes:
+          - {id: "9a1d2c3e-4f50-4a6b-8c7d-0e1f2a3b4c5d", nome: "UEPB - Central de Aulas"}
         termos_versao: "demo-1"
         termos_texto: "Ao continuar, você concorda em usar o BusKá apenas para o transporte escolar e autoriza o uso dos seus dados (nome, e-mail, CPF, endereço) pelos gestores do transporte. Esta é a versão de demonstração."
   400:

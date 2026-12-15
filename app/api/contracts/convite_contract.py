@@ -12,6 +12,9 @@ def register_models(api):
             "telefone": fields.String(description="Telefone com DDD"),
             "instituicao_id": fields.String(description="Instituição (UUID)"),
             "rota_id": fields.String(description="Rota em que o aluno será inscrito (UUID)"),
+            "rotas_extras_ids": fields.List(
+                fields.String, description="Outras rotas em que o aluno será inscrito (UUIDs)"
+            ),
         },
     )
     convite_lote_request = api.model(
@@ -81,7 +84,17 @@ def register_models(api):
             "nome_responsavel": fields.String(description="Obrigatório para menor de 18 anos"),
             "cpf_responsavel": fields.String(),
             "email_responsavel": fields.String(description="Obrigatório para menor de 18 anos"),
+            "instituicao_ids": fields.List(
+                fields.String, description="Instituições marcadas; a primeira é a principal"
+            ),
         },
+    )
+    codigo_validar_request = api.model(
+        "ConviteCodigoValidarRequest",
+        {"email": fields.String(required=True), "pin": fields.String(required=True)},
+    )
+    codigo_aceite_request = api.inherit(
+        "ConviteCodigoAceiteRequest", aceite_request, {"email": fields.String(required=True)}
     )
     return {
         "convite_lote_request": convite_lote_request,
@@ -89,4 +102,6 @@ def register_models(api):
         "convite_list_response": convite_list_response,
         "validar_pin_request": validar_pin_request,
         "aceite_request": aceite_request,
+        "codigo_validar_request": codigo_validar_request,
+        "codigo_aceite_request": codigo_aceite_request,
     }

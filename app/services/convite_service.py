@@ -1,5 +1,6 @@
 """Convites de cadastro de aluno: o gestor pré-cadastra, o aluno conclui pelo link e PIN."""
 
+import hmac
 import os
 from copy import copy
 from datetime import UTC, date, datetime
@@ -29,7 +30,7 @@ from app.models.convite import (
 )
 from app.models.enum import UserRole, UserStatus
 from app.models.geo import Instituicao
-from app.models.rota import Rota, RotaAluno
+from app.models.rota import Rota, RotaAluno, RotaPonto
 from app.models.user import Aluno, User
 from app.schemas.validators import validate_phone
 from app.services import aluno_service
@@ -45,6 +46,11 @@ TERMOS_DE_USO_TEXTO = (
     "Privacidade do BusKá. Usamos seus dados (nome, e-mail, CPF, endereço e a localização durante "
     "as viagens) para organizar o transporte escolar do seu município. Esta é a versão de "
     "demonstração."
+)
+
+CODIGO_INVALIDO = (
+    "E-mail ou código incorreto. Confira o e-mail do convite; depois de várias tentativas, "
+    "peça o reenvio ao gestor."
 )
 
 ENDERECO_CAMPOS = {
@@ -124,6 +130,20 @@ def _id_opcional(item: dict[str, Any], campo: str, rotulo: str, validos: set[str
     return valor
 
 
+def _rotas_extras_ids(item: dict[str, Any], rota_id: str | None, validos: set[str]) -> list[str]:
+    valor = item.get("rotas_extras_ids") or []
+    if not isinstance(valor, list):
+        raise ValidationError("Rota inválida")
+    ids: list[str] = []
+    for extra in valor:
+        if not isinstance(extra, str) or extra.strip().lower() not in validos:
+            raise ValidationError("Rota inválida")
+        extra = extra.strip().lower()
+        if extra != rota_id and extra not in ids:
+            ids.append(extra)
+    return ids
+
+
 def _validar_item(item: dict[str, Any], validos: dict[str, set[str]]) -> dict[str, Any]:
     email = validate_email(_texto(item, "email") or "")
 
@@ -137,6 +157,7 @@ def _validar_item(item: dict[str, Any], validos: dict[str, set[str]]) -> dict[st
     if telefone is not None:
         telefone = validate_phone(telefone)
 
+    rota_id = _id_opcional(item, "rota_id", "Rota", validos["rota_id"])
     return {
         "email": email,
         "nome": nome,
@@ -144,7 +165,8 @@ def _validar_item(item: dict[str, Any], validos: dict[str, set[str]]) -> dict[st
         "instituicao_id": _id_opcional(
             item, "instituicao_id", "Instituição", validos["instituicao_id"]
         ),
-        "rota_id": _id_opcional(item, "rota_id", "Rota", validos["rota_id"]),
+        "rota_id": rota_id,
+        "rotas_extras_ids": _rotas_extras_ids(item, rota_id, validos["rota_id"]),
     }
 
 
@@ -186,9 +208,14 @@ def criar_convites(gestor_id: str, itens: list[dict[str, Any]]) -> list[dict[str
     )
     for existente in consulta.all():
         por_email[existente.email] = existente
+    # As rotas extras entram na mesma conferência da principal, numa query só.
+    rotas_citadas = list(itens)
+    for item in itens:
+        if isinstance(item.get("rotas_extras_ids"), list):
+            rotas_citadas += [{"rota_id": extra} for extra in item["rotas_extras_ids"]]
     validos = {
         "instituicao_id": _ids_validos(Instituicao, itens, "instituicao_id", prefeitura_id),
-        "rota_id": _ids_validos(Rota, itens, "rota_id", prefeitura_id),
+        "rota_id": _ids_validos(Rota, rotas_citadas, "rota_id", prefeitura_id),
     }
 
     resultados: list[dict[str, Any]] = []
@@ -230,6 +257,11 @@ def criar_convites(gestor_id: str, itens: list[dict[str, Any]]) -> list[dict[str
             convite.telefone = dados["telefone"]
             convite.instituicao_id = dados["instituicao_id"]
             convite.rota_id = dados["rota_id"]
+            convite.rotas_extras = (
+                Rota.query.filter(Rota.id.in_(dados["rotas_extras_ids"])).all()
+                if dados["rotas_extras_ids"]
+                else []
+            )
             invites.requeue(convite)
             db.session.add(convite)
             por_email[email] = convite
@@ -283,6 +315,10 @@ def reenviar_convite(gestor_id: str, convite_id: str) -> Convite:
     """Volta o convite para a fila. O job gera link e PIN novos, e os antigos deixam de valer."""
     gestor = get_gestor_or_403(gestor_id, "Apenas gestores podem reenviar convites")
     convite = _convite_da_prefeitura(gestor, convite_id)
+    if User.query.filter_by(email=convite.email).first():
+        # O aluno já se cadastrou por fora: um link novo nunca poderia ser aceito.
+        db.session.rollback()
+        raise ConflictError("E-mail já possui conta", field="email")
     with transactional(db.session):
         invites.requeue(convite)
 
@@ -315,24 +351,112 @@ def cancelar_convite(gestor_id: str, convite_id: str) -> None:
 # ─── Aluno convidado: PIN e aceite ─────────────────────────────────────────────
 
 
+def _hash_pin_app(settings: Settings, convite: Convite, pin: str) -> str:
+    # Amarrado ao token_hash: um reenvio troca o token e invalida também o PIN antigo no app.
+    return invites.hash_pin(settings.INVITE_PIN_SECRET, convite.token_hash, pin)
+
+
+def _convite_por_codigo(email: str, pin: str, settings: Settings) -> Convite:
+    """Pelo app: o convite enviado deste e-mail, travado como no core, com o PIN conferido.
+
+    E-mail sem convite, PIN errado e convite bloqueado dão o mesmo erro, para não revelar quem
+    foi convidado.
+    O mesmo e-mail pode ter convite aberto em mais de uma prefeitura: vale o do PIN certo.
+    """
+    candidatos = (
+        Convite.query.filter(
+            Convite.email == email.strip().lower(),
+            Convite.status == ENVIADO,
+            Convite.expira_em > datetime.now(UTC),
+            Convite.pin_hash_app.isnot(None),
+        )
+        .order_by(Convite.id)  # ordem fixa das travas: requisições paralelas não se travam
+        .with_for_update()
+        .populate_existing()
+        .all()
+    )
+    if not candidatos:
+        db.session.rollback()
+        raise ValidationError(CODIGO_INVALIDO)
+    abertos = [c for c in candidatos if c.pin_tentativas_app < settings.INVITE_PIN_MAX_ATTEMPTS]
+    if not abertos:
+        db.session.rollback()
+        raise ValidationError(CODIGO_INVALIDO)
+    for convite in abertos:
+        if hmac.compare_digest(convite.pin_hash_app, _hash_pin_app(settings, convite, pin)):
+            return convite
+
+    # A trava das linhas serializa as tentativas. Cada erro conferiu todos os convites, então
+    # conta para cada um o total de PINs testados: o limite vale por e-mail, não por convite.
+    with transactional(db.session):
+        for convite in abertos:
+            convite.pin_tentativas_app += len(abertos)
+    raise ValidationError(CODIGO_INVALIDO)
+
+
 def validar_pin(token: str, pin: str) -> dict[str, Any]:
     """Só depois do PIN correto devolve os dados do convite e os termos de uso."""
     convite = invites.verify_pin(db.session, Convite, token, pin, convite_settings())
+    resposta = _dados_do_convite(convite)
+    db.session.rollback()  # só leitura: solta a trava FOR UPDATE do verify_pin
+    return resposta
 
-    resposta: dict[str, Any] = {
+
+def validar_codigo(email: str, pin: str) -> dict[str, Any]:
+    """Pelo app: e-mail e PIN do convite no lugar do link."""
+    convite = _convite_por_codigo(email, pin, convite_settings())
+    resposta = _dados_do_convite(convite)
+    db.session.rollback()  # só leitura: solta a trava FOR UPDATE
+    return resposta
+
+
+def _dados_do_convite(convite: Convite) -> dict[str, Any]:
+    return {
         "nome": convite.nome,
         "email": convite.email,
         "telefone": convite.telefone,
         "instituicao_id": str(convite.instituicao_id) if convite.instituicao_id else None,
         "instituicao_nome": convite.instituicao.nome if convite.instituicao else None,
         "rota_id": str(convite.rota_id) if convite.rota_id else None,
-        "rota_nome": convite.rota.nome if convite.rota else None,
+        "rota_nome": " e ".join(rota.nome for rota in convite.rotas) or None,
         "endereco_campos": ENDERECO_CAMPOS,
         "termos_versao": TERMOS_DE_USO_VERSAO,
         "termos_texto": TERMOS_DE_USO_TEXTO,
+        "instituicoes_opcoes": [
+            {"id": str(i.id), "nome": i.nome} for i in _instituicoes_com_parada(convite)
+        ],
     }
-    db.session.rollback()  # só leitura: solta a trava FOR UPDATE do verify_pin
-    return resposta
+
+
+def _instituicoes_com_parada(convite: Convite) -> list[Instituicao]:
+    """As que o aluno pode escolher: com parada nas rotas do convite (sem rota, as da prefeitura
+    com parada). Sem ponto o aluno não consegue confirmar presença."""
+    consulta = Instituicao.query.filter(
+        Instituicao.prefeitura_id == convite.prefeitura_id, Instituicao.ponto_id.isnot(None)
+    )
+    if convite.rotas:
+        pontos_da_rota = db.session.query(RotaPonto.ponto_id).filter(
+            RotaPonto.rota_id.in_([rota.id for rota in convite.rotas])
+        )
+        consulta = consulta.filter(Instituicao.ponto_id.in_(pontos_da_rota))
+    return consulta.order_by(Instituicao.nome).all()
+
+
+def _instituicoes_escolhidas(convite: Convite, ids: list[str] | None) -> list[Instituicao]:
+    """As marcadas no cadastro, na ordem e sem repetir. Vazia se o app não mandou nenhuma."""
+    if not ids:
+        return []
+    validas = {str(i.id): i for i in _instituicoes_com_parada(convite)}
+    escolhidas: list[Instituicao] = []
+    for instituicao_id in ids:
+        escolhida = validas.get(str(instituicao_id).strip().lower())
+        if escolhida is None:
+            raise ValidationError(
+                "Escolha instituições da sua rota.", details={"field": "instituicao_ids"}
+            )
+        if escolhida not in escolhidas:
+            escolhidas.append(escolhida)
+    return escolhidas
 
 
 def _criar_aluno(convite: Convite, dados: dict[str, Any]) -> tuple[Aluno, str]:
@@ -352,6 +476,7 @@ def _criar_aluno(convite: Convite, dados: dict[str, Any]) -> tuple[Aluno, str]:
         raise ConflictError("Este e-mail já está cadastrado.", field="email")
     if User.query.filter_by(cpf=cpf).first():
         raise ConflictError("Este CPF já está cadastrado.", field="cpf")
+    escolhidas = _instituicoes_escolhidas(convite, dados.get("instituicao_ids"))
 
     aluno = Aluno(
         prefeitura_id=convite.prefeitura_id,
@@ -379,13 +504,17 @@ def _criar_aluno(convite: Convite, dados: dict[str, Any]) -> tuple[Aluno, str]:
         aluno.signup_completed_at = datetime.now(UTC)
     db.session.add(aluno)
     db.session.flush()
+    if escolhidas:
+        aluno.instituicao_id = escolhidas[0].id
+        aluno.instituicoes_extras = escolhidas[1:]  # type: ignore[assignment, unused-ignore]
 
-    if convite.rota_id:
-        db.session.add(RotaAluno(rota_id=convite.rota_id, aluno_id=aluno.id))
+    for rota in convite.rotas:
+        db.session.add(RotaAluno(rota_id=rota.id, aluno_id=aluno.id))
     aluno_service.gravar_endereco_de_moradia(aluno, dados["endereco"])
 
     convite.termos_versao = TERMOS_DE_USO_VERSAO
     convite.aluno_id = aluno.id
+    convite.pin_hash_app = None
     return aluno, str(convite.id)
 
 
@@ -399,7 +528,21 @@ def aceitar_convite(token: str, dados: dict[str, Any]) -> Aluno:
         settings=convite_settings(),
         on_accept=lambda convite: _criar_aluno(convite, dados),
     )
+    return _depois_do_aceite(aluno, convite_id)
 
+
+def aceitar_codigo(email: str, dados: dict[str, Any]) -> Aluno:
+    """Pelo app: cria o Aluno com e-mail e PIN. Faz o que o accept do core faz, sem o token."""
+    convite = _convite_por_codigo(email, dados["pin"], convite_settings())
+    with transactional(db.session):
+        aluno, convite_id = _criar_aluno(convite, dados)
+        convite.status = ACEITO
+        convite.aceito_em = datetime.now(UTC)
+        convite.pin_hash = None
+    return _depois_do_aceite(aluno, convite_id)
+
+
+def _depois_do_aceite(aluno: Aluno, convite_id: str) -> Aluno:
     if aluno.is_minor:
         aluno_service.enviar_email_consentimento_responsavel(aluno)
 
@@ -416,7 +559,13 @@ def aceitar_convite(token: str, dados: dict[str, Any]) -> Aluno:
 
 
 def _montar_email(settings: Settings, convite: Convite, link: str, pin: str) -> invites.InviteEmail:
-    """Assunto, texto simples e HTML do convite."""
+    """Assunto, texto simples e HTML do convite. Grava também o PIN do app, que só existe aqui.
+
+    shortcut: em desenvolvimento sem e-mail o core não chama o render, então o convite só vale
+    pelo link; o certo é o core expor um gancho na emissão do PIN.
+    """
+    convite.pin_hash_app = _hash_pin_app(settings, convite, pin)
+    convite.pin_tentativas_app = 0
     assunto = "Seu convite para o BusKá"
     url_web = settings.FRONTEND_URL.strip().rstrip("/")
     url_apk = f"{url_web}/buska.apk"
@@ -430,6 +579,7 @@ def _montar_email(settings: Settings, convite: Convite, link: str, pin: str) -> 
         "Abra o link e informe o código de acesso (PIN). O código é pessoal.\n"
         f"Link: {link}\n"
         f"Código de acesso (PIN): {pin}\n"
+        "Já instalou o app? Toque em Recebi um convite e digite o seu e-mail e este código.\n"
         f"O convite vale por {settings.INVITE_TTL_DAYS} dias. "
         "Se você não esperava este e-mail, ignore esta mensagem.\n\n"
         "2. Instale o BusKá\n"
