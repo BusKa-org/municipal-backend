@@ -89,8 +89,10 @@ a trip (manual, batch or automatic) or changing a route's driver, bus or
 duration answers `409 CONFLICT` when another scheduled or in-progress trip of
 the same driver or bus overlaps that interval, including one from the day
 before that crosses midnight. Batch and automatic generation skip that trip and
-list it in the report instead of failing the day. `INICIAR` answers `409` while
-the trip's driver or bus is in another `EM_ANDAMENTO` trip.
+list it in the report instead of failing the day. Changing only the duration
+checks overlaps and nothing else. `INICIAR` answers `409` while the trip's
+driver or bus is in another `EM_ANDAMENTO` trip, and restarting a cancelled
+trip also answers `409` if another trip took its time slot meanwhile.
 
 Concurrent requests on the same driver or bus wait for each other: each one
 locks the bus rows, then the driver rows (`SELECT ... FOR NO KEY UPDATE`)
