@@ -658,6 +658,10 @@ def update_rota(user_id: str, rota_id: str, data: dict[str, Any]) -> Rota:
                     viagem.id,
                 )
 
+    # Rota sem ônibus não gerou viagens; ao ganhar um, gera as que faltam.
+    if data.get("veiculo_padrao_id"):
+        gerar_viagens_da_rota(rota.id)
+
     audit_logger.log_user_action(
         action="update",
         user_id=user_id,

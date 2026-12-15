@@ -129,3 +129,14 @@ def test_update_rota_recusa_trocar_para_motorista_ocupado_no_mesmo_horario(
         update_rota(
             str(gestor.user.id), str(outra.id), {"motorista_padrao_id": str(motorista.user.id)}
         )
+
+
+def test_update_rota_gera_viagens_quando_a_rota_ganha_onibus(_db, gestor, rota, onibus):
+    rota.veiculo_padrao_id = None
+    _db.session.commit()
+    amanha = _amanha()
+    _horario_operando_em(_db, rota, amanha)
+
+    update_rota(str(gestor.user.id), str(rota.id), {"veiculo_padrao_id": str(onibus.id)})
+
+    assert Viagem.query.filter_by(data=amanha, veiculo_id=onibus.id).count() == 1
