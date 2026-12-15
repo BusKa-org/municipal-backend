@@ -560,7 +560,9 @@ def _resolver_horario(rota: Rota, dia: DiaDaSemana, horario_rota_id: Any) -> Hor
             .all()
         )
         if not candidatos:
-            raise NotFoundError(f"Horário não encontrado para a rota {rota.nome} no dia {dia}")
+            raise NotFoundError(
+                f"Horário não encontrado para a rota {rota.nome} no dia {dia.value}"
+            )
         if len(candidatos) > 1:
             opcoes = [
                 {
@@ -606,6 +608,8 @@ def exigir_alocacao_possivel(
         if motorista is not None and motorista.status == UserStatus.DISABLED:
             raise ValidationError("Motorista desativado não pode receber viagens")
 
+    # shortcut: lê e depois grava, sem trava; duas gerações simultâneas podem passar juntas.
+    # Basta para um gestor e um job noturno; se a geração ficar concorrente, use advisory lock.
     mesmo_recurso = [Viagem.veiculo_id == veiculo_id]
     if motorista_id:
         mesmo_recurso.append(Viagem.motorista_id == motorista_id)
@@ -617,7 +621,7 @@ def exigir_alocacao_possivel(
             Viagem.data == data_viagem,
             HorarioRota.horario_saida == horario.horario_saida,
             Viagem.status != StatusViagem.CANCELADA,
-            Viagem.id != viagem_id,
+            Viagem.id != viagem_id,  # com None vira IS NOT NULL: não exclui nada
             or_(*mesmo_recurso),
         )
         .first()
@@ -786,7 +790,8 @@ def gerar_viagens_da_rota(rota_id: Any, dias_futuros: int = 14) -> int:
     total = 0
     with transactional(db.session):
         for i in range(dias_futuros):
-            total += len(_criar_viagens_da_rota_no_dia(rota, hoje + timedelta(days=i))[0])
+            criadas, _ = _criar_viagens_da_rota_no_dia(rota, hoje + timedelta(days=i))
+            total += len(criadas)
     return total
 
 
