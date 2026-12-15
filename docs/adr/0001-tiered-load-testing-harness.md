@@ -1,6 +1,12 @@
 # ADR-0001 — Tiered load-testing harness (k6 + isolated Compose stack + OSRM stub)
 
-- **Status:** Proposed — open for comment
+- **Status:** Accepted
+- **Update (2026-12):** two facts below are out of date and kept as written
+  for the record. Flask-Limiter is now wired (`app/extensions.py`), and
+  `POST /v1/auth/login` is limited per e-mail plus a per-e-mail lockout (see
+  [`docs/api_contracts.md`](https://github.com/BusKa-org/municipal-backend/blob/main/docs/api_contracts.md)).
+  `app/services/routing_service.py` was replaced by buska-core's `OsrmClient`,
+  which still reads `OSRM_BASE_URL`.
 - **Date:** 2026-08-05
 - **Introduced by:** [PR #35](https://github.com/BusKa-org/municipal-backend/pull/35)
 - **Evidence:** [`loadtest/REPORT.md`](https://github.com/BusKa-org/municipal-backend/blob/main/loadtest/REPORT.md)

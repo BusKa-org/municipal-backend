@@ -19,8 +19,9 @@ message already explains.
 
 | ADR | Title | Status |
 |---|---|---|
-| [0001](0001-tiered-load-testing-harness.md) | Tiered load-testing harness (k6 + isolated Compose stack + OSRM stub) | Proposed |
-| [0002](0002-adopt-buska-core.md) | Adopt buska-core v0.3.0 for the shared plumbing | Proposed |
+| [0001](0001-tiered-load-testing-harness.md) | Tiered load-testing harness (k6 + isolated Compose stack + OSRM stub) | Accepted |
+| [0002](0002-adopt-buska-core.md) | Adopt buska-core v0.3.0 for the shared plumbing | Accepted |
+| [0003](0003-contracts-vs-schemas.md) | Manter `api/contracts` e `app/schemas` separados (in Portuguese) | Accepted |
 
 ## Statuses
 
@@ -49,7 +50,7 @@ on — start there.
 ## Writing a new one
 
 Copy the structure of an existing ADR. Number sequentially, zero-padded to four
-digits, with a kebab-case slug: `0002-some-decision.md`. Keep it in English to
+digits, with a kebab-case slug: `0002-some-decision.md`. Prefer English, to
 match the rest of `docs/`.
 
 Two rules worth stating explicitly, because they are what makes ADRs worth

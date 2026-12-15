@@ -1,7 +1,10 @@
 # ADR 0002: Adopt buska-core v0.3.0 for the shared plumbing
 
-Status: Proposed
+Status: Accepted
 Date: 2026-12-05
+
+> Update: adopted at v0.3.0; the current pin is in `.buska-core-version`
+> (v0.4.2 as of 2026-12-15).
 
 ## Context
 
