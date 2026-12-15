@@ -2234,6 +2234,10 @@
           "description": "Data (YYYY-MM-DD)",
           "type": "string"
         },
+        "horario_rota_id": {
+          "description": "UUID do horário; obrigatório se a rota tem mais de um no dia",
+          "type": "string"
+        },
         "rota_id": {
           "description": "UUID da rota",
           "type": "string"
