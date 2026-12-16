@@ -192,7 +192,6 @@ def criar_convites(gestor_id: str, itens: list[dict[str, Any]]) -> list[dict[str
     gestor_uuid = gestor.id
     _expirar_vencidos(prefeitura_id)
 
-    # Consultas em bloco: o custo em queries não cresce com o tamanho do lote.
     emails: list[str] = []
     for item in itens:
         if isinstance(item.get("email"), str):
@@ -208,7 +207,6 @@ def criar_convites(gestor_id: str, itens: list[dict[str, Any]]) -> list[dict[str
     )
     for existente in consulta.all():
         por_email[existente.email] = existente
-    # As rotas extras entram na mesma conferência da principal, numa query só.
     rotas_citadas = list(itens)
     for item in itens:
         if isinstance(item.get("rotas_extras_ids"), list):
@@ -268,7 +266,6 @@ def criar_convites(gestor_id: str, itens: list[dict[str, Any]]) -> list[dict[str
             gravados[email] = convite
             resultados.append(_linha(posicao, email, resultado))
 
-        # O id do convite novo só existe depois do flush.
         db.session.flush()
         for linha in resultados:
             if linha["resultado"] in ("CRIADO", "RENOVADO"):
