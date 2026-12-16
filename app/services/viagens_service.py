@@ -173,26 +173,28 @@ def get_proximas_viagens_aluno(
     rotas_da_pagina = {viagem.horario_rota.rota_id for viagem in viagens}
     totais_por_rota: dict[Any, int] = {}
     if rotas_da_pagina:
-        totais_por_rota = dict(
+        linhas = (
             db.session.query(RotaAluno.rota_id, func.count())
             .filter(RotaAluno.rota_id.in_(rotas_da_pagina))
             .group_by(RotaAluno.rota_id)
             .all()
         )
+        for rota_da_linha, total in linhas:
+            totais_por_rota[rota_da_linha] = total
 
     # Sugestão de pontos por viagem: a instituição fica de um lado, o padrão lembrado do outro.
     ponto_instituicao = _ponto_da_instituicao(aluno)
-    inscricoes = {i.rota_id: i for i in RotaAluno.query.filter_by(aluno_id=aluno.id).all()}
+    inscricoes: dict[Any, RotaAluno] = {}
+    for inscricao in RotaAluno.query.filter_by(aluno_id=aluno.id).all():
+        inscricoes[inscricao.rota_id] = inscricao
     padroes_por_horario: dict[Any, PadraoPontosAluno] = {}
     horarios_da_pagina = {viagem.horario_rota_id for viagem in viagens}
     if horarios_da_pagina:
-        padroes_por_horario = {
-            padrao.horario_rota_id: padrao
-            for padrao in PadraoPontosAluno.query.filter(
-                PadraoPontosAluno.aluno_id == aluno.id,
-                PadraoPontosAluno.horario_rota_id.in_(horarios_da_pagina),
-            ).all()
-        }
+        for padrao_salvo in PadraoPontosAluno.query.filter(
+            PadraoPontosAluno.aluno_id == aluno.id,
+            PadraoPontosAluno.horario_rota_id.in_(horarios_da_pagina),
+        ).all():
+            padroes_por_horario[padrao_salvo.horario_rota_id] = padrao_salvo
 
     for viagem in viagens:
         inscricao = inscricoes[viagem.horario_rota.rota_id]
