@@ -92,7 +92,7 @@ class ViagemCreateRequestSchema(BaseSchema):
 
     rota_id = fields.UUID(required=True)
     data = fields.Date(required=True)
-    # Obrigatório só quando a rota tem mais de um horário no dia da semana.
+    # Required only when the route has more than one schedule on that weekday.
     horario_rota_id = fields.UUID(load_default=None, allow_none=True)
 
 
@@ -121,7 +121,7 @@ class ViagemAcaoRequestSchema(BaseSchema):
 
 
 class ViagemPontoCreateRequestSchema(BaseSchema):
-    """POST /viagens/<id>/pontos: ponto existente (ponto_id) ou novo (latitude e longitude)."""
+    """POST /viagens/<id>/pontos: an existing stop (ponto_id) or a new one (latitude and longitude)."""
 
     ponto_id = fields.UUID(required=False)
     apelido = fields.String(required=False, allow_none=True, validate=Length(max=100))
@@ -140,7 +140,7 @@ class ViagemPontoCreateRequestSchema(BaseSchema):
 
 
 class ChegadaEventoSchema(BaseSchema):
-    """Uma chegada detectada pelo app do motorista (hora do aparelho)."""
+    """One arrival detected by the driver's app (device time)."""
 
     ponto_id = fields.UUID(required=True)
     detectado_em = fields.DateTime(required=True)
@@ -150,7 +150,7 @@ class ChegadaEventoSchema(BaseSchema):
 
 
 class ViagemChegadasRequestSchema(BaseSchema):
-    """POST /viagens/<id>/pontos-visitados: lote de chegadas, até 100 por chamada."""
+    """POST /viagens/<id>/pontos-visitados: batch of arrivals, up to 100 per call."""
 
     eventos = fields.List(
         fields.Nested(ChegadaEventoSchema), required=True, validate=Length(min=1, max=100)
@@ -158,7 +158,7 @@ class ViagemChegadasRequestSchema(BaseSchema):
 
 
 class ViagemCancelarRequestSchema(BaseSchema):
-    """PUT /viagens/<id>/cancelar: o motivo é opcional."""
+    """PUT /viagens/<id>/cancelar: the reason is optional."""
 
     motivo = fields.String(load_default=None, allow_none=True, validate=Length(max=200))
 
@@ -198,7 +198,7 @@ class ViagemLoteResponseSchema(BaseSchema):
 
 
 def _instituicoes_por_ponto(viagem):
-    """Instituições dos pontos confirmados da viagem, numa consulta só (guardada na viagem)."""
+    """Institutions of the trip's confirmed stops, in a single query (cached on the trip)."""
     guardado = getattr(viagem, "_instituicoes_por_ponto", None)
     if guardado is not None:
         return guardado
@@ -220,10 +220,10 @@ def _instituicoes_por_ponto(viagem):
 
 
 def _instituicao_da_viagem(obj):
-    """Instituição em que o aluno sobe (VOLTA) ou desce (IDA) nesta viagem.
+    """Institution where the student boards (VOLTA) or gets off (IDA) on this trip.
 
-    Vem do ponto confirmado, porque o aluno pode usar uma instituição que não é a dele.
-    Sem ponto de instituição (circular ou sem confirmação), vale a instituição do aluno.
+    Taken from the confirmed stop, because the student may use an institution that isn't theirs.
+    Without an institution stop (circular or no confirmation), the student's own applies.
     """
     propria = obj.aluno.instituicao
     sentido = obj.viagem.horario_rota.sentido if obj.viagem and obj.viagem.horario_rota else None
@@ -239,9 +239,9 @@ def _instituicao_da_viagem(obj):
 
 
 def _gestor_que_esta_lendo():
-    """O gestor que fez o pedido (para esconder alunos de outro município), ou None.
+    """The gestor making the request (to hide students from other municipalities), or None.
 
-    Guardado em `g`: a lista de alunos de uma viagem repete a pergunta para cada aluno.
+    Cached in `g`: a trip's student list asks the same question for every student.
     """
     try:
         if hasattr(g, "_gestor_leitor"):
@@ -290,9 +290,9 @@ class ViagemAlunoConfirmacaoResponseSchema(BaseSchema):
 
     @post_dump(pass_original=True)
     def esconder_aluno_de_outro_municipio(self, dados, original, **kwargs):
-        """Para o gestor, o aluno de outra prefeitura aparece só como "outro município".
+        """For the gestor, a student from another prefeitura shows only as "outro município".
 
-        Sem nome, sem id e sem instituição. O motorista e o próprio aluno não passam por aqui.
+        No name, id or institution. The driver and the student themselves don't go through here.
         """
         gestor = _gestor_que_esta_lendo()
         aluno = getattr(original, "aluno", None)
@@ -330,7 +330,7 @@ class ViagemResponseSchema(BaseSchema):
     horario_fim = fields.DateTime(attribute="fim_real")
     realizada_sem_app = fields.Boolean()
     motivo_cancelamento = fields.String(allow_none=True)
-    km_real = fields.Float(allow_none=True)  # só existe em viagem finalizada pelo app
+    km_real = fields.Float(allow_none=True)  # only set on trips finished through the app
     inicio_real = fields.DateTime()  # Actual start time for elapsed calculation
     tipo = fields.Method("get_tipo")
     rota_id = fields.Method("get_rota_id")
@@ -409,14 +409,14 @@ class ViagemResponseSchema(BaseSchema):
     alunos_embarcados_count = fields.Method("get_alunos_embarcados_count")
 
     def get_alunos_embarcados_count(self, obj):
-        """Conta apenas os alunos que a catraca/geofencing registrou (embarcou=True)"""
+        """Counts only students the turnstile/geofencing recorded (embarcou=True)."""
         if obj.alunos_confirmados:
             return sum(1 for a in obj.alunos_confirmados if a.embarcou)
         return 0
 
 
 class ViagemMinhasQuerySchema(BaseSchema):
-    """GET /viagens/minhas (motorista): periodo, limit, offset, viagem_id e rota_id, opcionais."""
+    """GET /viagens/minhas (driver): periodo, limit, offset, viagem_id and rota_id, all optional."""
 
     periodo = fields.String(load_default=None, validate=OneOf(["proximas", "historico"]))
     limit = fields.Integer(load_default=100, validate=Range(min=1, max=100))
@@ -426,16 +426,16 @@ class ViagemMinhasQuerySchema(BaseSchema):
 
 
 class ViagemAgendaQuerySchema(BaseSchema):
-    """GET /viagens/aluno/agenda?limit=..&offset=..&rota_id=.. (tudo opcional)."""
+    """GET /viagens/aluno/agenda?limit=..&offset=..&rota_id=.. (all optional)."""
 
-    # Padrão 50: o app antigo não manda limit e não deve baixar a agenda inteira.
+    # Default 50: the old app sends no limit and must not download the whole agenda.
     limit = fields.Integer(load_default=50, validate=Range(min=1, max=100))
     offset = fields.Integer(load_default=0, validate=Range(min=0))
     rota_id = fields.UUID(load_default=None)
 
 
 class ViagemAgendaAlunoResponseSchema(BaseSchema):
-    """Agenda do aluno. Os campos de confirmação vêm do registro do próprio aluno (pelo JWT)."""
+    """Student agenda. Confirmation fields come from the student's own record (via the JWT)."""
 
     viagem_id = fields.Method("get_viagem_id")
     data = fields.Date()
@@ -470,7 +470,7 @@ class ViagemAgendaAlunoResponseSchema(BaseSchema):
         return 0
 
     def _find_confirmacao(self, obj):
-        """Registro de confirmação de quem fez a requisição; None se não der para identificá-lo."""
+        """The requester's confirmation record; None if they can't be identified."""
         try:
             aluno_id = get_jwt_identity()
         except RuntimeError:

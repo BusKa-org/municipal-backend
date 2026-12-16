@@ -125,9 +125,9 @@ class RotaDetailResponseSchema(RotaResponseSchema):
 
 
 class RotaListQuerySchema(BaseSchema):
-    """GET /rotas/?limit=..&offset=..&q=..&uf=..&incluir_outras=true (tudo opcional)."""
+    """GET /rotas/?limit=..&offset=..&q=..&uf=..&incluir_outras=true (all optional)."""
 
-    # Padrão 100 (o máximo): as telas do gestor ainda listam tudo de uma vez.
+    # Default 100 (the max): the gestor screens still list everything at once.
     limit = fields.Integer(load_default=100, validate=validate.Range(min=1, max=100))
     offset = fields.Integer(load_default=0, validate=validate.Range(min=0))
     q = fields.String(load_default="", validate=validate.Length(max=100))
@@ -136,7 +136,7 @@ class RotaListQuerySchema(BaseSchema):
 
 
 class AberturaMunicipalRequestSchema(BaseSchema):
-    """PATCH /rotas/abertura-municipal: o gestor liga ou desliga alunos de outras prefeituras."""
+    """PATCH /rotas/abertura-municipal: the gestor turns students from other prefeituras on or off."""
 
     aceita_alunos_de_fora = fields.Boolean(required=True)
 
