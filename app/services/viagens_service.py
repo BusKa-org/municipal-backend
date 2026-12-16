@@ -446,9 +446,10 @@ def _avisar_motorista_do_cancelamento(
         AlunosConfirmados.confirmacao.is_(True),
         AlunosConfirmados.aluno_id != aluno_id,
     ).all()
-    ainda_usados = {
-        p for conf in restantes for p in (conf.ponto_embarque_id, conf.ponto_destino_id)
-    }
+    ainda_usados = set()
+    for conf in restantes:
+        ainda_usados.add(conf.ponto_embarque_id)
+        ainda_usados.add(conf.ponto_destino_id)
 
     sem_ninguem: list[str] = []
     for ponto_id in (embarque_id, destino_id):
@@ -496,19 +497,27 @@ def listar_pontos_embarque(user_id: str, viagem_id: str) -> list[dict]:
         .all()
     )
 
-    validos = pontos_no_sentido([rp for rp, _ponto in pontos_query], horario.sentido)
-    return [
-        {
-            "ponto_id": str(ponto_obj.id),
-            "apelido": ponto_obj.apelido,
-            "latitude": float(ponto_obj.latitude),
-            "longitude": float(ponto_obj.longitude),
-            "ordem": rp.ordem,
-            "sentido": rp.sentido,
-        }
-        for rp, ponto_obj in pontos_query
-        if rp in validos
-    ]
+    rota_pontos = []
+    for rp, _ponto in pontos_query:
+        rota_pontos.append(rp)
+    validos = pontos_no_sentido(rota_pontos, horario.sentido)
+
+    resultado = []
+    for rp, ponto_obj in pontos_query:
+        if rp not in validos:
+            continue
+        resultado.append(
+            {
+                "ponto_id": str(ponto_obj.id),
+                "apelido": ponto_obj.apelido,
+                "latitude": float(ponto_obj.latitude),
+                "longitude": float(ponto_obj.longitude),
+                "ordem": rp.ordem,
+                "sentido": rp.sentido,
+            }
+        )
+
+    return resultado
 
 
 def _resolver_horario(rota: Rota, dia: DiaDaSemana, horario_rota_id: Any) -> HorarioRota:
@@ -877,12 +886,13 @@ def calcular_km_percorrido(viagem_id: Any) -> float:
         .all()
     )
 
-    distancia_metros = sum(
-        haversine_distance_meters(
+    distancia_metros = 0.0
+    for i in range(len(rastros) - 1):
+        p1 = rastros[i]
+        p2 = rastros[i + 1]
+        distancia_metros += haversine_distance_meters(
             float(p1.latitude), float(p1.longitude), float(p2.latitude), float(p2.longitude)
         )
-        for p1, p2 in zip(rastros, rastros[1:], strict=False)
-    )
     return round(distancia_metros / 1000.0, 2)
 
 
@@ -1070,7 +1080,10 @@ def adicionar_ponto_na_viagem(user_id: str, viagem_id: str, data: dict[str, Any]
             nova_ordem = len(viagem.pontos_visitados) + 1
         else:
             # Logo depois da última parada visitada; as não visitadas descem uma posição.
-            ultima_visitada = max([0, *(p.ordem for p in viagem.pontos_visitados if p.visitado)])
+            ultima_visitada = 0
+            for parada in viagem.pontos_visitados:
+                if parada.visitado and parada.ordem > ultima_visitada:
+                    ultima_visitada = parada.ordem
             nova_ordem = ultima_visitada + 1
             for parada in viagem.pontos_visitados:
                 if parada.ordem >= nova_ordem:
@@ -1143,7 +1156,9 @@ def registrar_chegadas(user_id: str, viagem_id: str, eventos: list[dict[str, Any
     if viagem.status not in (StatusViagem.EM_ANDAMENTO, StatusViagem.FINALIZADA):
         raise ValidationError("A viagem precisa estar em andamento ou finalizada")
 
-    paradas = {parada.ponto_id: parada for parada in viagem.pontos_visitados}
+    paradas: dict[Any, ViagemPonto] = {}
+    for parada in viagem.pontos_visitados:
+        paradas[parada.ponto_id] = parada
 
     agora = datetime.now(UTC)
     aceitos: list[str] = []
@@ -1282,11 +1297,14 @@ def cancelar_viagem(user_id: str, viagem_id: str, motivo: str | None = None) -> 
 def _info_observadores(viagem: Viagem, agora: datetime) -> dict:
     """Diz ao motorista se alguém consultou a posição dentro da janela."""
     solicitada = viagem.localizacao_solicitada_em
-    observadores = (
-        solicitada is not None
-        and (agora - solicitada).total_seconds() <= JANELA_OBSERVADOR_SEGUNDOS
-    )
-    intervalo = INTERVALO_COM_OBSERVADOR if observadores else INTERVALO_SEM_OBSERVADOR
+    observadores = False
+    if solicitada is not None:
+        idade = (agora - solicitada).total_seconds()
+        observadores = idade <= JANELA_OBSERVADOR_SEGUNDOS
+    if observadores:
+        intervalo = INTERVALO_COM_OBSERVADOR
+    else:
+        intervalo = INTERVALO_SEM_OBSERVADOR
     return {"observadores": observadores, "intervalo_sugerido_segundos": intervalo}
 
 
@@ -1443,7 +1461,10 @@ def obter_localizacao_onibus(user_id: str, viagem_id: str, sem_erro: bool = Fals
             _pedir_localizacao_ao_motorista(viagem)
 
     # O app do aluno usa as paradas visitadas para saber qual é a próxima.
-    pontos_visitados = [str(p.ponto_id) for p in viagem.pontos_visitados if p.visitado]
+    pontos_visitados: list[str] = []
+    for parada in viagem.pontos_visitados:
+        if parada.visitado:
+            pontos_visitados.append(str(parada.ponto_id))
 
     return {
         "latitude": float(viagem.motorista_lat) if viagem.motorista_lat is not None else None,
