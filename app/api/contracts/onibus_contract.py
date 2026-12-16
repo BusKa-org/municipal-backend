@@ -7,9 +7,8 @@ def register_models(api):
     """Register onibus models with the API namespace."""
 
     onibus_create_request = api.model(
-        # `ano` foi removido daqui: nunca existiu no modelo `Onibus`, no
-        # `OnibusCreateRequestSchema` nem no `create_onibus`. O `BaseSchema` usa
-        # `unknown = EXCLUDE`, então o campo era aceito no corpo e descartado.
+        # No `ano` field: it never existed on `Onibus` or its schema, and `BaseSchema`
+        # uses `unknown = EXCLUDE`, so it was accepted and silently dropped.
         "OnibusCreateRequest",
         {
             "placa": fields.String(required=True, description="Placa do veículo"),

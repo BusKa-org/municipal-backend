@@ -83,7 +83,7 @@ class AuthForgotPassword(Resource):
         """Request password recovery. Sends email with reset link if the user exists."""
         data = request.get_json(silent=True) or {}
         payload = forgot_password_request_schema.load(data)
-        # URL pública configurada: request.url_root vira http:// atrás do nginx sem ProxyFix.
+        # Configured public URL: request.url_root becomes http:// behind nginx without ProxyFix.
         base_url = (current_app.config.get("FRONTEND_URL") or request.url_root).rstrip("/")
         auth_service.request_password_reset(payload["email"], base_url)
         return {

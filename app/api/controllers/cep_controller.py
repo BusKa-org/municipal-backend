@@ -12,8 +12,8 @@ models = cep_contract.register_models(api)
 
 
 def _ip_do_cliente() -> str:
-    # Atrás do nginx o remote_addr é o do proxy; o último item do X-Forwarded-For
-    # é o que o nosso nginx anexou.
+    # Behind nginx remote_addr is the proxy; the last X-Forwarded-For item is the one
+    # our nginx appended.
     encaminhado = request.headers.get("X-Forwarded-For", "")
     if encaminhado:
         return encaminhado.split(",")[-1].strip()

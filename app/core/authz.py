@@ -40,7 +40,7 @@ def get_gestor_or_403(
 def exigir_motorista_e_onibus_da_prefeitura(
     prefeitura_id: object, motorista_id: object, onibus_id: object
 ) -> None:
-    """Motorista e ônibus informados pelo cliente precisam ser da prefeitura de quem pede."""
+    """The driver and bus sent by the client must belong to the caller's prefeitura."""
     if motorista_id:
         validate_uuid(str(motorista_id), "Motorista ID")
         motorista = db.session.get(Motorista, motorista_id)
