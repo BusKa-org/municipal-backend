@@ -4,7 +4,7 @@ Status: Accepted
 Date: 2026-12-05
 
 > Update: adopted at v0.3.0; the current pin is in `.buska-core-version`
-> (v0.4.2 as of 2026-12-15).
+> (v0.5.0 as of 2026-12-15).
 
 ## Context
 
