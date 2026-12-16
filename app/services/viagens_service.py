@@ -82,7 +82,6 @@ def _popular_dados_da_viagem(viagem_obj: Viagem, rota_obj: Rota, horario: Horari
     """Copia os alunos inscritos e os pontos da rota (no sentido do horário) para a viagem."""
     inscricoes = db.session.query(RotaAluno).filter_by(rota_id=rota_obj.id).all()
 
-    # Batch load all alunos to avoid N+1 queries
     aluno_ids = [i.aluno_id for i in inscricoes]
     if aluno_ids:
         alunos = db.session.query(Aluno).filter(Aluno.usuario_id.in_(aluno_ids)).all()
@@ -169,7 +168,6 @@ def get_proximas_viagens_aluno(
 
     viagens = query.all()
 
-    # Total de alunos por rota em uma consulta, em vez de uma contagem por viagem.
     rotas_da_pagina = {viagem.horario_rota.rota_id for viagem in viagens}
     totais_por_rota: dict[Any, int] = {}
     if rotas_da_pagina:
