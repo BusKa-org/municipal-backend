@@ -12,7 +12,7 @@ from buska_core.exceptions import (
     ValidationError,
 )
 from buska_core.geo import haversine_distance_meters
-from buska_core.transaction import transactional
+from buska_core.transaction import lock_rows, transactional
 from flask import current_app
 from sqlalchemy import and_, func, or_
 from sqlalchemy.exc import IntegrityError
@@ -38,7 +38,6 @@ from app.models.viagem import AlunosConfirmados, TelemetriaViagem, Viagem, Viage
 from app.services.notificacao_service import NotificacaoService
 from app.tasks.expiracao_tasks import MOTIVO_NAO_REALIZADA
 from app.tasks.viagem_tasks import realizar_auto_checkin
-from app.utils.locks import lock_rows
 
 logger = logging.getLogger(__name__)
 
