@@ -207,17 +207,18 @@ def _instituicoes_por_ponto(viagem):
     if guardado is not None:
         return guardado
 
-    ponto_ids = set()
-    for confirmacao in viagem.alunos_confirmados:
-        if confirmacao.ponto_embarque_id is not None:
-            ponto_ids.add(confirmacao.ponto_embarque_id)
-        if confirmacao.ponto_destino_id is not None:
-            ponto_ids.add(confirmacao.ponto_destino_id)
-
+    ponto_ids = {
+        ponto_id
+        for confirmacao in viagem.alunos_confirmados
+        for ponto_id in (confirmacao.ponto_embarque_id, confirmacao.ponto_destino_id)
+        if ponto_id is not None
+    }
     por_ponto = {}
     if ponto_ids:
-        for instituicao in Instituicao.query.filter(Instituicao.ponto_id.in_(ponto_ids)).all():
-            por_ponto[instituicao.ponto_id] = instituicao
+        por_ponto = {
+            instituicao.ponto_id: instituicao
+            for instituicao in Instituicao.query.filter(Instituicao.ponto_id.in_(ponto_ids)).all()
+        }
     viagem._instituicoes_por_ponto = por_ponto
     return por_ponto
 
@@ -438,13 +439,7 @@ class ViagemAgendaQuerySchema(BaseSchema):
 
 
 class ViagemAgendaAlunoResponseSchema(BaseSchema):
-    """
-    Agenda payload for a student's upcoming trips.
-
-    Viagem.alunos_confirmados carries every student confirmed on the trip, so
-    the confirmation fields are resolved from the caller's JWT identity rather
-    than from the position of the record in that list.
-    """
+    """Agenda do aluno. Os campos de confirmação vêm do registro do próprio aluno (pelo JWT)."""
 
     viagem_id = fields.Method("get_viagem_id")
     data = fields.Date()
@@ -457,7 +452,6 @@ class ViagemAgendaAlunoResponseSchema(BaseSchema):
     ponto_embarque_id = fields.Method("get_ponto_embarque_id")
     ponto_destino_id = fields.Method("get_ponto_destino_id")
     precisa_escolher_ponto = fields.Method("get_precisa_escolher_ponto")
-    # Trip status and capacity — exposed so students can see bus occupancy
     status_viagem = fields.Method("get_status_viagem")
     motivo_cancelamento = fields.String(allow_none=True)
     alunos_confirmados_count = fields.Method("get_alunos_confirmados_count")
@@ -469,12 +463,9 @@ class ViagemAgendaAlunoResponseSchema(BaseSchema):
         return "AGENDADA"
 
     def get_alunos_confirmados_count(self, obj):
-        if obj.alunos_confirmados:
-            return sum(1 for a in obj.alunos_confirmados if a.confirmacao)
-        return 0
+        return sum(1 for a in obj.alunos_confirmados or [] if a.confirmacao)
 
     def get_total_alunos(self, obj):
-        """Total students subscribed to the route."""
         pre_calculado = getattr(obj, "total_alunos_rota", None)
         if pre_calculado is not None:
             return pre_calculado
@@ -483,15 +474,7 @@ class ViagemAgendaAlunoResponseSchema(BaseSchema):
         return 0
 
     def _find_confirmacao(self, obj):
-        """
-        Return the confirmation record belonging to the student making the
-        request, or None if there is none.
-
-        Viagem.alunos_confirmados holds every student confirmed on the trip,
-        so it must be filtered here. When the caller cannot be identified we
-        return None instead of guessing, so that a record is never attributed
-        to the wrong student.
-        """
+        """Registro de confirmação de quem fez a requisição; None se não der para identificá-lo."""
         try:
             aluno_id = get_jwt_identity()
         except RuntimeError:

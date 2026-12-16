@@ -1,6 +1,5 @@
-"""Input validation utilities for enhanced security."""
+"""Validadores de campo dos schemas Marshmallow."""
 
-# app/schemas/validators.py
 import re
 import uuid
 
@@ -10,16 +9,6 @@ from marshmallow import ValidationError as MarshmallowValidationError
 
 
 def validate_optional_string(value: str | None, field_name: str = "Texto") -> str | None:
-    """
-    Validate string.
-
-    Args:
-        value: String to validate
-        field_name: Name of the field for error messages
-
-    Returns:
-        string
-    """
     if value is None:
         return None
     if not isinstance(value, str):
@@ -28,19 +17,6 @@ def validate_optional_string(value: str | None, field_name: str = "Texto") -> st
 
 
 def validate_uuid4(value: str, field_name: str = "ID") -> str:
-    """
-    Validate UUID4 format.
-
-    Args:
-        value: UUID4 string to validate
-        field_name: Name of the field for error messages
-
-    Returns:
-        string UUID4
-
-    Raises:
-        ValidationError: If the UUID4 format is invalid
-    """
     try:
         uuid.UUID(value, version=4)
         return value
@@ -49,15 +25,8 @@ def validate_uuid4(value: str, field_name: str = "ID") -> str:
 
 
 def validate_optional_cpf(value: str | None, field_name: str = "CPF") -> str | None:
-    """
-    Validate Brazilian CPF (Cadastro de Pessoas Físicas).
-
-    Args:
-        value: CPF string to validate (can include dots and dashes)
-    """
     if not value:
         return None
-
     return validate_cpf(value, field_name)
 
 
@@ -72,37 +41,13 @@ def validate_cpf(value: str, field_name: str = "CPF") -> str:
 
 
 def validate_optional_phone(value: str | None, field_name: str = "Telefone") -> str | None:
-    """
-    Validate Brazilian phone number.
-
-    Args:
-        value: Phone number string (can include formatting)
-
-    Returns:
-        Cleaned phone string (digits only)
-
-    Raises:
-        MarshmallowValidationError: If phone format is invalid
-    """
     if not value:
         return None
-
     return validate_phone(value, field_name)
 
 
 def validate_phone(value: str, field_name: str = "Telefone") -> str:
-    """
-    Validate Brazilian phone number.
-
-    Args:
-        value: Phone number string (can include formatting)
-
-    Returns:
-        Cleaned phone string (digits only)
-
-    Raises:
-        MarshmallowValidationError: If phone format is invalid
-    """
+    """Telefone brasileiro com DDD; devolve só os dígitos."""
     raw_phone = re.sub(r"[^\d]", "", value)
 
     if len(raw_phone) not in [10, 11]:
