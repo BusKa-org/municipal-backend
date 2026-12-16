@@ -1,4 +1,4 @@
-"""Viagem só nasce (ou troca de motorista/ônibus) quando os dois podem fazê-la naquele dia e hora."""
+"""A trip is only created (or changes driver/bus) when both can do it on that day and time."""
 
 import threading
 from datetime import date, time, timedelta
@@ -149,7 +149,7 @@ def test_update_rota_gera_viagens_quando_a_rota_ganha_onibus(_db, gestor, rota, 
     assert Viagem.query.filter_by(data=amanha, veiculo_id=onibus.id).count() == 1
 
 
-# A viagem ocupa motorista e ônibus da saída até saída + duração (padrão de 60 min).
+# The trip holds the driver and bus from departure to departure + duration (default 60 min).
 
 
 @pytest.mark.parametrize("hora, choca", [(time(8, 0), True), (time(8, 30), False)])
@@ -303,7 +303,7 @@ def test_geracao_concorrente_espera_a_trava_e_ve_a_viagem_da_outra(
     _horario_operando_em(_db, rota, _amanha())
     gestor_id, rota_id = str(gestor.user.id), str(rota.id)
 
-    # Esta sessão trava o motorista e grava a viagem sem confirmar ainda.
+    # This session locks the driver and writes the trip without committing yet.
     travar_onibus_e_motoristas([outra.veiculo_padrao_id], [motorista.user.id])
     _db.session.add(
         Viagem(

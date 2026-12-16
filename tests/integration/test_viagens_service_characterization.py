@@ -63,7 +63,7 @@ def _dia_de(data_obj: date) -> DiaDaSemana:
 
 
 def _horario_operando_em(_db, rota, data_obj, sentido=SentidoViagem.IDA, hora=time(7, 30)):
-    """HorarioRota da rota com um DiasOperacao no dia da semana de ``data_obj``."""
+    """The route's HorarioRota with a DiasOperacao on ``data_obj``'s weekday."""
     h = HorarioRota(rota_id=rota.id, horario_saida=hora, sentido=sentido)
     _db.session.add(h)
     _db.session.flush()
@@ -111,7 +111,7 @@ def test_get_proximas_viagens_aluno_recusa_gestor(_db, gestor):
 
 
 def test_get_proximas_viagens_aluno_usuario_inexistente_403(_db, prefeitura):
-    # Usuário que não existe cai no mesmo 403 do papel errado, sem 404.
+    # A missing user falls into the same 403 as the wrong role, no 404.
     with pytest.raises(ForbiddenError):
         get_proximas_viagens_aluno(str(uuid.uuid4()))
 
@@ -174,16 +174,16 @@ def test_get_proximas_viagens_aluno_inclui_em_andamento(_db, aluno, rota, rota_a
 def test_get_proximas_viagens_aluno_corta_pela_data_local(
     _db, aluno, rota, rota_aluno, horario_rota
 ):
-    """Corrigido: o corte usa `date.today()`, a data local.
+    """Fixed: the cutoff uses `date.today()`, the local date.
 
-    O `docker-compose.prod.yml` define `TZ: America/Sao_Paulo`, então "hoje"
-    para o aluno é a data brasileira. Antes esta função usava
-    `datetime.now(UTC).date()` enquanto o `gerar_viagens_periodo` gerava com
-    `date.today()`: entre 21h e meia-noite a data UTC virava antes e a viagem
-    de hoje sumia da agenda, justamente quando o aluno mais a consultaria.
+    `docker-compose.prod.yml` sets `TZ: America/Sao_Paulo`, so "today" for the student is
+    the Brazilian date. This function used to use `datetime.now(UTC).date()` while
+    `gerar_viagens_periodo` generated with `date.today()`: between 21h and midnight the
+    UTC date rolled over first and today's trip vanished from the agenda, right when the
+    student would check it most.
 
-    Este teste é determinístico a qualquer hora porque usa a mesma referência
-    do serviço. Foi um teste meu flaky que revelou o problema.
+    This test is deterministic at any hour because it uses the same reference as the
+    service. A flaky test of mine revealed the problem.
     """
     hoje = date.today()
 
@@ -377,7 +377,7 @@ def test_confirmar_presenca_ponto_informado_vence_o_padrao(
 
 
 def _outra_instituicao(_db, prefeitura, rota, ordem=2, na_rota=True):
-    """Instituição que não é a do aluno, com ponto próprio (na rota ou não)."""
+    """An institution that isn't the student's, with its own stop (on the route or not)."""
     from app.models.enum import TipoInstituicao
     from app.models.geo import Instituicao
     from tests.factories.rota_factory import RotaPontoFactory
@@ -558,12 +558,11 @@ def test_cancelar_presenca_de_quem_nao_tinha_confirmado_nao_avisa_o_motorista(
 def test_confirmar_presenca_sem_chave_confirmacao_estoura_key_error(
     _db, aluno, rota_aluno, viagem_futura_agendada_com_motorista
 ):
-    """
-    CARACTERIZAÇÃO DE FALHA CONHECIDA (não corrigida aqui).
+    """KNOWN BUG CHARACTERIZATION (not fixed here).
 
-    ``data["confirmacao"]`` é acesso direto: um payload sem a chave levanta
-    ``KeyError``, que o handler genérico transforma em 500. Hoje o schema da
-    borda garante a chave, então isso só aparece em chamada direta ao serviço.
+    ``data["confirmacao"]`` is direct access: a payload without the key raises
+    ``KeyError``, which the generic handler turns into a 500. Today the edge schema
+    guarantees the key, so this only shows on a direct service call.
     """
     with pytest.raises(KeyError):
         confirmar_presenca_aluno(
@@ -664,7 +663,7 @@ def test_gerar_viagem_rota_de_outra_prefeitura_403(_db, other_gestor, rota):
 
 def test_gerar_viagem_sem_horario_no_dia_404(_db, gestor, rota):
     alvo = date.today() + timedelta(days=1)
-    # Horário existe, mas opera em outro dia da semana.
+    # The schedule exists, but runs on another weekday.
     _horario_operando_em(_db, rota, alvo + timedelta(days=1))
 
     with pytest.raises(NotFoundError) as exc:
@@ -712,7 +711,7 @@ def test_gerar_viagem_duplicada_409(_db, gestor, rota):
 
 
 def test_gerar_viagem_aceita_motorista_como_papel(_db, motorista, rota):
-    # Invariante de hoje: gerar viagem manual não é exclusivo de GESTOR.
+    # Today's invariant: creating a manual trip isn't exclusive to GESTOR.
     alvo = date.today() + timedelta(days=1)
     _horario_operando_em(_db, rota, alvo)
 
@@ -722,7 +721,7 @@ def test_gerar_viagem_aceita_motorista_como_papel(_db, motorista, rota):
 
 
 def test_gerar_viagem_recusa_motorista_de_outra_prefeitura(_db, gestor, rota, other_motorista):
-    """``motorista_id`` do payload precisa ser da prefeitura de quem gera a viagem."""
+    """The payload's ``motorista_id`` must belong to the prefeitura of whoever creates the trip."""
     alvo = date.today() + timedelta(days=1)
     _horario_operando_em(_db, rota, alvo)
 
@@ -804,12 +803,11 @@ def test_list_viagens_motorista_retorna_viagens_do_motorista(_db, motorista, hor
 
 
 def test_list_viagens_motorista_nao_tem_gate_de_papel(_db, aluno, motorista, horario_rota):
-    """
-    CARACTERIZAÇÃO DE FALHA CONHECIDA (não corrigida aqui).
+    """KNOWN BUG CHARACTERIZATION (not fixed here).
 
-    A função não carrega o usuário nem checa papel ou prefeitura: filtra
-    apenas por ``motorista_id``. Um ALUNO chamando direto recebe 200 com lista
-    vazia em vez de 403, e qualquer id de motorista devolve a agenda dele.
+    The function doesn't load the user or check role or prefeitura: it filters only by
+    ``motorista_id``. An ALUNO calling it directly gets 200 with an empty list instead
+    of 403, and any driver id returns that driver's agenda.
     """
     _viagem(_db, horario_rota, date.today(), motorista_id=motorista.user.id)
 
@@ -1178,8 +1176,8 @@ def test_cancelar_viagem_de_outra_prefeitura_404(
 def test_cancelar_viagem_erro_no_commit_nao_vaza_texto_do_driver(
     _db, gestor, viagem_futura_agendada_com_motorista, monkeypatch
 ):
-    """Corrigido: a falha do commit sobe crua e o handler genérico
-    responde 500 "Erro interno do servidor", sem o texto do driver."""
+    """Fixed: the commit failure propagates raw and the generic handler answers
+    500 "Erro interno do servidor", without the driver's text."""
 
     def falha_generica():
         raise RuntimeError("boom do driver")
@@ -1260,7 +1258,7 @@ def test_atualizar_localizacao_ponto_distante_nao_dispara_aviso(
     )
     _db.session.commit()
 
-    # ~1500 m ao sul do ponto: fora do raio de gatilho de 1000 m.
+    # ~1500 m south of the stop: outside the 1000 m trigger radius.
     resultado = atualizar_localizacao(
         str(motorista.user.id),
         str(viagem_futura_iniciada_com_motorista.id),
@@ -1292,7 +1290,7 @@ def test_atualizar_localizacao_ponto_proximo_notifica_e_marca_aviso(
         embarcou=False,
     )
 
-    # ~445 m ao sul do ponto: dentro do raio de gatilho de 1000 m.
+    # ~445 m south of the stop: inside the 1000 m trigger radius.
     resultado = atualizar_localizacao(
         str(motorista.user.id),
         str(viagem_futura_iniciada_com_motorista.id),
@@ -1486,7 +1484,7 @@ def test_atualizar_localizacao_aluno_viagem_inexistente_404(_db, aluno):
             str(aluno.user.id), str(uuid.uuid4()), {"latitude": -23.5, "longitude": -46.6}
         )
 
-    # Repare no ponto final: mensagem diferente das outras funções do módulo.
+    # Note the final period: a different message from the module's other functions.
     assert exc.value.message == "Viagem não encontrada."
 
 
@@ -1562,20 +1560,19 @@ def test_gerar_viagens_periodo_gera_um_dia_por_semana_no_intervalo(_db, gestor, 
 
     total = gerar_viagens_periodo(str(gestor.user.id), dias_futuros=14)
 
-    # 14 dias corridos cobrem o mesmo dia da semana duas vezes.
+    # 14 calendar days cover the same weekday twice.
     assert total == 2
     assert Viagem.query.count() == 2
 
 
 def test_gerar_viagens_periodo_engole_falha_e_devolve_zero(_db, gestor):
-    """
-    Papel errado faz cada dia levantar ForbiddenError dentro do laço; o
-    ``except Exception`` registra em log e o total volta 0, sem propagar.
+    """A wrong role makes each day raise ForbiddenError inside the loop; the
+    ``except Exception`` logs it and the total comes back 0, without propagating.
     """
     assert gerar_viagens_periodo(str(uuid.uuid4()), dias_futuros=3) == 0
 
 
-# ─── envio de localização sob demanda ───────────────────────────────────────
+# ─── on-demand location sending ──────────────────────────────────────────────
 
 
 def _post_gps(motorista, viagem):
@@ -1615,7 +1612,7 @@ def test_consulta_do_motorista_nao_conta_como_observador(
     assert _post_gps(motorista, viagem)["observadores"] is False
 
 
-# ─── push de demanda de localização ─────────────────────────────────────────
+# ─── location demand push ────────────────────────────────────────────────────
 
 
 @pytest.fixture

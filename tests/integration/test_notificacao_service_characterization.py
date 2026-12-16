@@ -51,14 +51,14 @@ def _titulos_de(usuario_id):
     return [n.titulo for n in Notificacao.query.filter_by(usuario_id=usuario_id).all()]
 
 
-# ─── notificar_por_gestor: guardas de papel ─────────────────────────────────
+# ─── notificar_por_gestor: role guards ───────────────────────────────────────
 
 
 def test_notificar_usuario_inexistente_403_e_nao_404(_db):
-    # CARACTERIZAÇÃO DE DIVERGÊNCIA (não corrigida aqui)
-    # Usuário que não existe recebe 403 com o texto "Usuário não encontrado.",
-    # misturando o código de autorização com a mensagem de ausência. Repare
-    # também no ponto final, que os guardas de outros serviços não usam.
+    # DIVERGENCE CHARACTERIZATION (not fixed here)
+    # A missing user gets 403 with the text "Usuário não encontrado.", mixing the
+    # authorization code with a not-found message. Note the final period too, which
+    # other services' guards don't use.
     with pytest.raises(ForbiddenError) as exc:
         NotificacaoService.notificar_por_gestor(str(uuid.uuid4()), {})
 
@@ -133,7 +133,7 @@ def test_notificar_motorista_viagem_em_andamento_passa_no_guarda(
     assert _titulos_de(aluno.user.id) == ["Atraso"]
 
 
-# ─── notificar_por_gestor: validação de payload ─────────────────────────────
+# ─── notificar_por_gestor: payload validation ────────────────────────────────
 
 
 def test_notificar_sem_titulo_400(_db, gestor, rota):
@@ -155,7 +155,7 @@ def test_notificar_sem_mensagem_400(_db, gestor, rota):
 
 
 def test_notificar_titulo_vazio_cai_na_mesma_mensagem(_db, gestor, rota):
-    # A checagem é `not titulo`, então string vazia é tratada como ausente.
+    # The check is `not titulo`, so an empty string counts as missing.
     with pytest.raises(ValidationError) as exc:
         NotificacaoService.notificar_por_gestor(
             str(gestor.user.id), {"titulo": "", "mensagem": "m", "rota_id": str(rota.id)}
@@ -185,7 +185,7 @@ def test_notificar_rota_sem_alunos_404(_db, gestor, rota):
 def test_notificar_viagem_sem_confirmados_404(
     _db, gestor, aluno, viagem_futura_agendada_com_motorista
 ):
-    # Aluno existe na viagem, mas com confirmacao=False: não conta como alvo.
+    # The student is on the trip, but with confirmacao=False: not a target.
     _confirmacao(_db, viagem_futura_agendada_com_motorista.id, aluno.user.id, False)
 
     with pytest.raises(NotFoundError) as exc:
@@ -201,7 +201,7 @@ def test_notificar_viagem_sem_confirmados_404(
     assert str(exc.value) == "Nenhum aluno encontrado para receber este aviso."
 
 
-# ─── notificar_por_gestor: caminho feliz e seleção de alvo ──────────────────
+# ─── notificar_por_gestor: happy path and target selection ──────────────────
 
 
 def test_notificar_por_rota_atinge_todos_os_inscritos(_db, gestor, rota, aluno, other_aluno):
@@ -242,8 +242,8 @@ def test_notificar_por_viagem_atinge_so_os_confirmados(
 def test_notificar_rota_id_tem_precedencia_sobre_viagem_id(
     _db, gestor, rota, aluno, other_aluno, viagem_futura_agendada_com_motorista
 ):
-    # O `elif` faz `rota_id` vencer quando os dois vêm no payload: o aluno
-    # confirmado na viagem não recebe nada se não estiver inscrito na rota.
+    # The `elif` makes `rota_id` win when both are in the payload: a student confirmed
+    # on the trip gets nothing if not subscribed to the route.
     _db.session.add(RotaAluno(rota_id=rota.id, aluno_id=aluno.user.id))
     _db.session.commit()
     _confirmacao(_db, viagem_futura_agendada_com_motorista.id, other_aluno.user.id, True)
@@ -277,7 +277,7 @@ def test_notificar_grava_corpo_e_data_de_envio(_db, gestor, rota, aluno):
     assert nova.enviada is False
 
 
-# ─── notificar_por_gestor: falhas conhecidas ────────────────────────────────
+# ─── notificar_por_gestor: known bugs ────────────────────────────────────────
 
 
 def test_notificar_gestor_de_outra_prefeitura_nao_alcanca_rota_alheia(
@@ -316,8 +316,8 @@ def test_notificar_gestor_de_outra_prefeitura_nao_alcanca_viagem_alheia(
 def test_notificar_rota_da_prefeitura_chega_a_aluno_de_outra_prefeitura(
     _db, gestor, rota, other_aluno
 ):
-    # Multi-tenant: o gestor pode permitir que aluno de outra prefeitura use a rota dele.
-    # O que vale é a prefeitura da rota, não a do aluno inscrito.
+    # Multi-tenant: the gestor may let students from another prefeitura use their route.
+    # The route's prefeitura is what counts, not the subscribed student's.
     _db.session.add(RotaAluno(rota_id=rota.id, aluno_id=other_aluno.user.id))
     _db.session.commit()
 
@@ -331,7 +331,7 @@ def test_notificar_rota_da_prefeitura_chega_a_aluno_de_outra_prefeitura(
 def test_notificar_motorista_nao_amplia_o_publico_com_rota_id(
     _db, motorista, rota, aluno, other_aluno, viagem_futura_iniciada_com_motorista
 ):
-    # rota_id é ignorado para motorista: só chega a quem confirmou a própria viagem.
+    # rota_id is ignored for drivers: it only reaches who confirmed their own trip.
     _db.session.add(RotaAluno(rota_id=rota.id, aluno_id=aluno.user.id))
     _db.session.commit()
     _confirmacao(_db, viagem_futura_iniciada_com_motorista.id, other_aluno.user.id, True)
@@ -351,12 +351,11 @@ def test_notificar_motorista_nao_amplia_o_publico_com_rota_id(
 
 
 def test_notificar_rota_id_malformado_estoura_no_banco(_db, gestor):
-    """
-    CARACTERIZAÇÃO DE FALHA CONHECIDA (não corrigida aqui).
+    """KNOWN BUG CHARACTERIZATION (not fixed here).
 
-    O `rota_id` vai cru para o filtro. O Postgres levanta `DataError` e o
-    handler genérico devolve 500, onde 400 de campo inválido seria o esperado.
-    Mesma família de bugs de validação de UUID que aparece nos demais serviços.
+    `rota_id` goes raw into the filter. Postgres raises `DataError` and the generic
+    handler returns 500, where a 400 for an invalid field was expected. Same family of
+    UUID validation bugs found in the other services.
     """
     with pytest.raises(DataError):
         NotificacaoService.notificar_por_gestor(
@@ -365,8 +364,8 @@ def test_notificar_rota_id_malformado_estoura_no_banco(_db, gestor):
 
 
 def test_notificar_erro_no_commit_nao_vaza_texto_do_driver(_db, gestor, rota, aluno, monkeypatch):
-    """Corrigido: a falha do commit sobe crua e o handler genérico
-    responde 500 "Erro interno do servidor", sem o texto do driver."""
+    """Fixed: the commit failure propagates raw and the generic handler answers
+    500 "Erro interno do servidor", without the driver's text."""
     _db.session.add(RotaAluno(rota_id=rota.id, aluno_id=aluno.user.id))
     _db.session.commit()
 
@@ -404,18 +403,16 @@ def test_listar_notificacoes_ordena_da_mais_nova_para_a_mais_velha(_db, aluno):
 
 
 def test_listar_notificacoes_usuario_inexistente_devolve_lista_vazia(_db):
-    # Sem checagem de existência nem de papel: id desconhecido devolve [].
+    # No existence or role check: an unknown id returns [].
     assert NotificacaoService.listar_notificacoes(str(uuid.uuid4())) == []
 
 
 def test_listar_notificacoes_nao_tem_gate_de_papel(_db, gestor):
-    """
-    CARACTERIZAÇÃO DE FALHA CONHECIDA (não corrigida aqui).
+    """KNOWN BUG CHARACTERIZATION (not fixed here).
 
-    A função não carrega o usuário nem checa papel. Filtra só por
-    `usuario_id`, então quem conseguir passar um id alheio lê a caixa de
-    entrada daquele usuário. Hoje o id vem do JWT no controller, o que
-    esconde a lacuna atrás da borda.
+    The function doesn't load the user or check the role. It filters only by
+    `usuario_id`, so anyone who passes someone else's id reads that user's inbox. Today
+    the id comes from the JWT in the controller, which hides the gap behind the edge.
     """
     alheia = _notificacao(_db, gestor.user.id, titulo="Do gestor")
 
@@ -438,9 +435,9 @@ def test_marcar_lida_marca_e_devolve_mensagem(_db, aluno):
 
 
 def test_marcar_lida_usa_a_coluna_enviada_como_flag_de_leitura(_db, aluno):
-    # CARACTERIZAÇÃO DE DIVERGÊNCIA (não corrigida aqui)
-    # Não existe coluna `lida`. O serviço reaproveita `enviada`, que pelo nome
-    # descreve o envio, para registrar a leitura. Renomear é migração.
+    # DIVERGENCE CHARACTERIZATION (not fixed here)
+    # There is no `lida` column. The service reuses `enviada`, which by its name is about
+    # sending, to record reading. Renaming needs a migration.
     notificacao = _notificacao(_db, aluno.user.id)
     assert notificacao.enviada is False
 
@@ -458,7 +455,7 @@ def test_marcar_lida_inexistente_404(_db, aluno):
 
 
 def test_marcar_lida_de_outro_usuario_404_e_nao_403(_db, aluno, other_aluno):
-    # Esconder a existência com 404 no lugar de 403 parece proposital aqui.
+    # Hiding existence with 404 instead of 403 looks intentional here.
     alheia = _notificacao(_db, other_aluno.user.id)
 
     with pytest.raises(NotFoundError) as exc:
@@ -503,7 +500,7 @@ def test_excluir_todas_so_apaga_as_do_proprio_usuario(_db, aluno, other_aluno):
 
 
 def test_marcar_lida_erro_no_commit_nao_vaza_texto_do_driver(_db, aluno, monkeypatch):
-    """Corrigido: mesma troca do `notificar_por_gestor`."""
+    """Fixed: same change as `notificar_por_gestor`."""
     notificacao = _notificacao(_db, aluno.user.id)
 
     def falha_generica():
@@ -550,7 +547,7 @@ def test_viagem_iniciada_convida_os_inscritos_que_nao_confirmaram(
 
 
 def test_viagem_iniciada_persiste_as_notificacoes(_db, aluno, viagem_futura_iniciada_com_motorista):
-    # Só savepoint: quem chama (`controlar_viagem`) faz o commit junto com o início da viagem.
+    # Savepoint only: the caller (`controlar_viagem`) commits together with the trip start.
     _confirmacao(_db, viagem_futura_iniciada_com_motorista.id, aluno.user.id, True)
 
     NotificacaoService.notificar_alunos_viagem_iniciada(
@@ -583,27 +580,26 @@ def test_viagem_iniciada_sem_confirmados_nao_cria_nada(_db, viagem_futura_inicia
 
 
 def test_viagem_iniciada_nao_valida_a_viagem(_db):
-    # Id de viagem que não existe não levanta nada: o filtro só devolve zero
-    # confirmados e a função retorna em silêncio.
+    # A trip id that doesn't exist raises nothing: the filter just returns zero
+    # confirmed and the function returns silently.
     assert NotificacaoService.notificar_alunos_viagem_iniciada(str(uuid.uuid4())) is None
 
 
 def test_viagem_iniciada_engole_a_falha_e_nao_propaga(
     _db, aluno, viagem_futura_iniciada_com_motorista, monkeypatch
 ):
-    """
-    CARACTERIZAÇÃO DE FALHA CONHECIDA (não corrigida aqui).
+    """KNOWN BUG CHARACTERIZATION (not fixed here).
 
-    O `except Exception` registra em log e retorna normalmente. Quem chama,
-    `controlar_viagem` na ação INICIAR, não tem como saber que nenhum aluno
-    foi avisado: a viagem inicia e a API responde 200.
+    The `except Exception` logs and returns normally. The caller, `controlar_viagem` on
+    INICIAR, can't know that no student was notified: the trip starts and the API
+    answers 200.
     """
     _confirmacao(_db, viagem_futura_iniciada_com_motorista.id, aluno.user.id, True)
 
     def falha_generica(*args, **kwargs):
         raise RuntimeError("boom do driver")
 
-    # A função não faz mais commit (só savepoint): a falha tem de vir de dentro dela.
+    # The function no longer commits (savepoint only): the failure must come from inside it.
     monkeypatch.setattr(NotificacaoService, "_criar_notificacao_interna", falha_generica)
 
     assert (
@@ -668,7 +664,7 @@ def test_falha_do_push_nao_impede_a_notificacao_interna(_db, aluno, push, monkey
 
 
 def test_push_de_dados_usa_o_ttl_do_settings(monkeypatch):
-    # Valor fora do padrão (30): prova que o create_app repassa o settings ao sender.
+    # Non-default value (30): proves create_app passes the settings to the sender.
     monkeypatch.setenv("PUSH_DATA_TTL_SECONDS", "45")
     assert create_app().extensions["push_sender"].data_ttl == timedelta(seconds=45)
 
@@ -676,7 +672,7 @@ def test_push_de_dados_usa_o_ttl_do_settings(monkeypatch):
 def test_viagem_finalizada_nao_e_condicao_para_notificar_inicio(
     _db, aluno, horario_rota, motorista
 ):
-    # A função não olha o status da viagem, só as confirmações.
+    # The function doesn't look at the trip status, only at the confirmations.
     viagem = Viagem(
         data=date.today() + timedelta(days=1),
         horario_rota_id=horario_rota.id,

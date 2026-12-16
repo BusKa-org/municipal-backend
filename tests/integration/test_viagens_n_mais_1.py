@@ -1,13 +1,13 @@
-"""Contagem de queries na listagem de viagens do gestor.
+"""Query count of the gestor's trip listing.
 
-`ViagemListResponseSchema` serializa cada viagem com acessores `fields.Method`
-que caminham relações lazy: `obj.horario_rota.rota.alunos_inscritos`,
-`obj.alunos_confirmados`, `obj.pontos_visitados`. Sem eager loading, cada
-viagem da página dispara o seu próprio conjunto de SELECTs.
+`ViagemListResponseSchema` serializes each trip with `fields.Method` accessors that
+walk lazy relations: `obj.horario_rota.rota.alunos_inscritos`,
+`obj.alunos_confirmados`, `obj.pontos_visitados`. Without eager loading, each trip on
+the page fires its own set of SELECTs.
 
-Estes testes medem o custo em função do número de viagens. O que caracteriza
-N+1 não é o valor absoluto, é a inclinação: se dobrar as viagens dobra as
-queries, o problema é estrutural e não some com índice nem com cache.
+These tests measure the cost as a function of the number of trips. What marks N+1 is
+not the absolute value but the slope: if doubling the trips doubles the queries, the
+problem is structural and no index or cache fixes it.
 """
 
 from datetime import date, timedelta
@@ -24,9 +24,9 @@ pytestmark = pytest.mark.integration
 
 
 def _monta_viagens(_db, rota, horario_rota, aluno, motorista, quantidade, primeiro_dia=1):
-    """Cria `quantidade` viagens na mesma rota, com aluno inscrito e confirmado.
+    """Creates `quantidade` trips on the same route, with a subscribed and confirmed student.
 
-    Cada horário aceita uma viagem por dia, então quem monta duas levas passa `primeiro_dia`.
+    Each schedule accepts one trip per day, so callers building two batches pass `primeiro_dia`.
     """
     if not _db.session.get(RotaAluno, (rota.id, aluno.user.id)):
         _db.session.add(RotaAluno(rota_id=rota.id, aluno_id=aluno.user.id))
@@ -58,14 +58,14 @@ def _queries_para_listar(_db, query_counter, gestor, quantidade):
 def test_listagem_de_viagens_nao_cresce_com_o_numero_de_viagens(
     _db, query_counter, gestor, rota, horario_rota, aluno, motorista
 ):
-    """O teste principal deste arquivo.
+    """The main test of this file.
 
-    Mede com 2 e com 8 viagens. Num serviço com eager loading o custo é
-    praticamente o mesmo nos dois casos: as relações vêm nos mesmos SELECTs.
-    Sem eager loading o custo acompanha o número de viagens.
+    Measures with 2 and with 8 trips. With eager loading the cost is about the same in
+    both cases: the relations come in the same SELECTs. Without eager loading the cost
+    follows the number of trips.
 
-    A margem é generosa de propósito: o objetivo é pegar crescimento linear,
-    não fixar um número exato que quebre a cada mudança de schema.
+    The margin is generous on purpose: the goal is to catch linear growth, not to pin an
+    exact number that breaks on every schema change.
     """
     _monta_viagens(_db, rota, horario_rota, aluno, motorista, 2)
     com_2 = _queries_para_listar(_db, query_counter, gestor, 2)
@@ -84,10 +84,10 @@ def test_listagem_de_viagens_nao_cresce_com_o_numero_de_viagens(
 def test_listagem_de_viagens_tem_teto_absoluto(
     _db, query_counter, gestor, rota, horario_rota, aluno, motorista
 ):
-    """Teto de sanidade, separado do teste de inclinação.
+    """Sanity ceiling, separate from the slope test.
 
-    Serve para o caso em que alguém troque lazy por um eager que resolva o
-    crescimento mas emita uma quantidade absurda de SELECTs fixos.
+    Covers someone swapping lazy for an eager load that fixes the growth but emits an
+    absurd number of fixed SELECTs.
     """
     _monta_viagens(_db, rota, horario_rota, aluno, motorista, 8)
 

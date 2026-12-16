@@ -56,7 +56,7 @@ def test_list_all_nao_vaza_pontos_de_outra_prefeitura(_db, gestor, other_prefeit
 
 
 def test_list_all_nao_exige_papel_aluno_lista(_db, aluno, ponto):
-    # Nenhum gate de papel: ALUNO enxerga os pontos da própria prefeitura.
+    # No role gate: an ALUNO sees their own prefeitura's stops.
     resultado = list_all(str(aluno.user.id))
 
     assert [p.id for p in resultado] == [ponto.id]
@@ -71,10 +71,9 @@ def test_list_all_usuario_inexistente_404(_db):
 
 
 def test_list_all_nao_valida_formato_de_uuid(_db):
-    # CARACTERIZAÇÃO DE FALHA CONHECIDA (não corrigida aqui)
-    # `User.query.get` chama o banco com o texto cru. O Postgres levanta
-    # DataError e vira 500 genérico. Deveria virar 404 como qualquer outro
-    # usuário inexistente.
+    # KNOWN BUG CHARACTERIZATION (not fixed here)
+    # `User.query.get` hits the database with the raw text. Postgres raises DataError
+    # and it becomes a generic 500. It should be a 404 like any other missing user.
     with pytest.raises(DataError):
         list_all("nao-e-uuid")
 
@@ -89,7 +88,7 @@ def test_get_by_id_gestor_recebe_ponto_da_propria_prefeitura(_db, gestor, ponto)
 
 
 def test_get_by_id_nao_exige_papel_aluno_recebe(_db, aluno, ponto):
-    # Nenhum gate de papel na leitura individual.
+    # No role gate on the single read.
     resultado = get_by_id(str(aluno.user.id), str(ponto.id))
 
     assert resultado.id == ponto.id
@@ -121,7 +120,7 @@ def test_get_by_id_usuario_inexistente_404(_db, ponto):
 
 
 def test_get_by_id_nao_valida_formato_do_uuid_do_ponto(_db, gestor):
-    # CARACTERIZAÇÃO DE FALHA CONHECIDA (não corrigida aqui): 500 em vez de 404.
+    # KNOWN BUG CHARACTERIZATION (not fixed here): 500 instead of 404.
     with pytest.raises(DataError):
         get_by_id(str(gestor.user.id), "nao-e-uuid")
 
@@ -158,9 +157,9 @@ def test_create_ponto_aluno_403(_db, aluno):
 
 
 def test_create_ponto_usuario_inexistente_403_e_nao_404(_db):
-    # CARACTERIZAÇÃO DE DIVERGÊNCIA (não corrigida aqui)
-    # `list_all` e `get_by_id` devolvem 404 para usuário inexistente. Aqui o
-    # `not user` está grudado no teste de papel e o resultado é 403.
+    # DIVERGENCE CHARACTERIZATION (not fixed here)
+    # `list_all` and `get_by_id` return 404 for a missing user. Here `not user` is glued
+    # to the role check and the result is 403.
     with pytest.raises(ForbiddenError) as exc:
         create_ponto(str(uuid.uuid4()), {"latitude": -7.21, "longitude": -35.88})
 
@@ -190,9 +189,9 @@ def test_create_ponto_sem_longitude_400(_db, gestor):
 
 
 def test_create_ponto_coordenada_zero_e_recusada(_db, gestor):
-    # CARACTERIZAÇÃO DE FALHA CONHECIDA (não corrigida aqui)
-    # O teste é `not data.get(...)`, então 0 cai junto com None. Latitude 0 é
-    # coordenada válida (linha do Equador) e deveria ser aceita.
+    # KNOWN BUG CHARACTERIZATION (not fixed here)
+    # The check is `not data.get(...)`, so 0 falls together with None. Latitude 0 is a
+    # valid coordinate (the Equator) and should be accepted.
     with pytest.raises(ValidationError) as exc:
         create_ponto(str(gestor.user.id), {"latitude": 0, "longitude": -35.88})
 
@@ -209,9 +208,9 @@ def test_create_ponto_ignora_prefeitura_id_do_payload(_db, gestor, other_prefeit
 
 
 def test_create_ponto_erro_de_banco_nao_vaza_sql_na_mensagem(_db, gestor):
-    # `:127` corrigido no create. A latitude textual segue falhando só no
-    # commit, mas o DataError sobe cru e o handler genérico responde 500
-    # "Erro interno do servidor", sem o SQL nem os parâmetros no corpo.
+    # `:127` fixed in create. A text latitude still fails only on commit, but the
+    # DataError propagates raw and the generic handler answers 500 "Erro interno do
+    # servidor", without the SQL or the parameters in the body.
     with pytest.raises(DataError):
         create_ponto(str(gestor.user.id), {"latitude": "abc", "longitude": -35.88})
 
@@ -249,8 +248,8 @@ def test_update_ponto_ignora_campos_desconhecidos(_db, gestor, ponto):
 
 
 def test_update_ponto_motorista_403_assimetria_com_create(_db, motorista, ponto):
-    # CARACTERIZAÇÃO DE DIVERGÊNCIA (não corrigida aqui)
-    # MOTORISTA cria ponto mas não edita, e a mensagem de negação é outra.
+    # DIVERGENCE CHARACTERIZATION (not fixed here)
+    # MOTORISTA creates a stop but can't edit it, and the denial message is different.
     with pytest.raises(ForbiddenError) as exc:
         update_ponto(str(motorista.user.id), str(ponto.id), {"apelido": "x"})
 
@@ -266,7 +265,7 @@ def test_update_ponto_aluno_403(_db, aluno, ponto):
 
 
 def test_update_ponto_usuario_inexistente_403_e_nao_404(_db, ponto):
-    # CARACTERIZAÇÃO DE DIVERGÊNCIA (não corrigida aqui): mesmo caso do create.
+    # DIVERGENCE CHARACTERIZATION (not fixed here): same case as create.
     with pytest.raises(ForbiddenError) as exc:
         update_ponto(str(uuid.uuid4()), str(ponto.id), {"apelido": "x"})
 
@@ -291,7 +290,7 @@ def test_update_ponto_de_outra_prefeitura_403(_db, gestor, other_prefeitura):
 
 
 def test_update_ponto_erro_de_banco_nao_vaza_sql_na_mensagem(_db, gestor, ponto):
-    # Mesma correção do create: sem `str(e)` na resposta.
+    # Same fix as create: no `str(e)` in the response.
     with pytest.raises(DataError):
         update_ponto(str(gestor.user.id), str(ponto.id), {"latitude": "abc"})
 
@@ -331,7 +330,7 @@ def test_delete_ponto_aluno_403(_db, aluno, ponto):
 
 
 def test_delete_ponto_usuario_inexistente_403_e_nao_404(_db, ponto):
-    # CARACTERIZAÇÃO DE DIVERGÊNCIA (não corrigida aqui): mesmo caso do create.
+    # DIVERGENCE CHARACTERIZATION (not fixed here): same case as create.
     with pytest.raises(ForbiddenError) as exc:
         delete_ponto(str(uuid.uuid4()), str(ponto.id))
 
@@ -358,10 +357,10 @@ def test_delete_ponto_de_outra_prefeitura_403(_db, gestor, other_prefeitura):
 def test_delete_ponto_erro_generico_nao_vira_mensagem_de_ponto_em_uso(
     _db, gestor, ponto, monkeypatch
 ):
-    # `:127` corrigido. Só o ConflictError do `transactional()`, que vem de
-    # IntegrityError, é reembrulhado no 400 "está sendo usado em uma rota".
-    # Uma falha de conexão sobe crua em vez de sair rotulada como uso do ponto.
-    # O caso legítimo continua fixado em `test_delete_ponto_em_uso_por_rota_400`.
+    # `:127` fixed. Only `transactional()`'s ConflictError, which comes from an
+    # IntegrityError, is rewrapped as the 400 "está sendo usado em uma rota". A
+    # connection failure propagates raw instead of being labelled as the stop being in
+    # use. The legitimate case stays pinned in `test_delete_ponto_em_uso_por_rota_400`.
     def falha_generica():
         raise RuntimeError("conexão perdida")
 

@@ -1,4 +1,4 @@
-"""Testes de integração para o gerador de viagens em lote."""
+"""Integration tests for the batch trip generator."""
 
 import pytest
 
@@ -11,9 +11,8 @@ from app.services.viagens_service import gerar_viagens_periodo
 def test_gerar_viagens_periodo_cria_viagens_corretamente(
     gestor, prefeitura, rota, horario_rota, dia_operacao, dia_operacao_quarta
 ):
-    """
-    Garante que a função central gera as viagens apenas para os dias da semana
-    corretos e não cria viagens duplicadas se for chamada mais de uma vez.
+    """The core function creates trips only on the right weekdays and doesn't duplicate
+    them when called more than once.
     """
     gerar_viagens_periodo(gestor_id=str(gestor.user.id), dias_futuros=14)
 

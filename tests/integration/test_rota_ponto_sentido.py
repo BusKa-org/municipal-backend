@@ -14,7 +14,7 @@ def _rota_com_ponto_de_ida_e_de_volta(gestor, prefeitura):
     bairro = PontoFactory(prefeitura_id=prefeitura.id, apelido="Bairro")
     escola = PontoFactory(prefeitura_id=prefeitura.id, apelido="Escola")
     volta = PontoFactory(prefeitura_id=prefeitura.id, apelido="Bairro (volta)")
-    # Sem ônibus padrão a rota não gera viagens.
+    # Without a default bus the route generates no trips.
     onibus = OnibusFactory(prefeitura_id=prefeitura.id)
     db.session.add_all([bairro, escola, volta, onibus])
     db.session.commit()

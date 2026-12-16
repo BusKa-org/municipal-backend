@@ -1,17 +1,17 @@
-"""Resíduo da limpeza do PR #34: campos que a API anunciava e o banco
-não tem mais.
+"""Leftover from PR #34's cleanup: fields the API advertised and the database no longer
+has.
 
-O PR #34 corrigiu o cadastro que estourava ao passar `nome_pai`,
-`nome_mae` e `salario` para construtores de `User`. As colunas foram removidas
-por migração: `nome_pai` virou `nome_responsavel` e `nome_mae` foi apagada em
-`d4e5f6a7b8c9`; `Gestor.matricula` e `Gestor.salario` saíram em `a1b2c3d4e5f6`.
+PR #34 fixed the sign-up that crashed when passing `nome_pai`, `nome_mae` and
+`salario` to `User` constructors. The columns were removed by migration: `nome_pai`
+became `nome_responsavel` and `nome_mae` was dropped in `d4e5f6a7b8c9`;
+`Gestor.matricula` and `Gestor.salario` left in `a1b2c3d4e5f6`.
 
-O que sobrou foi a ponta de documentação: `UserResponseSchema` e
-`user_contract` seguiam anunciando os três campos, que serializavam `null`
-para sempre e apareciam no Swagger como se existissem.
+What remained was the documentation side: `UserResponseSchema` and `user_contract`
+still advertised the three fields, which always serialized `null` and showed in
+Swagger as if they existed.
 
-Estes testes fixam o contrato depois da limpeza, e provam que os campos
-polimórficos que **de fato** existem continuam saindo.
+These tests pin the contract after the cleanup, and prove the polymorphic fields that
+**really** exist still come out.
 """
 
 import pytest
@@ -33,8 +33,8 @@ def test_campos_polimorficos_reais_continuam_saindo(_db, aluno, motorista):
     dump_aluno = UserResponseSchema().dump(aluno.user)
     dump_motorista = UserResponseSchema().dump(motorista.user)
 
-    # `matricula` existe em Aluno e `cnh` existe em Motorista. Os dois seguem
-    # declarados com `dump_default=None` porque a serialização é polimórfica.
+    # `matricula` exists on Aluno and `cnh` on Motorista. Both stay declared with
+    # `dump_default=None` because serialization is polymorphic.
     assert "matricula" in dump_aluno
     assert dump_motorista["cnh"] == motorista.user.cnh
 

@@ -70,7 +70,7 @@ def test_confirmar_presenca_em_viagem_finalizada_e_recusado(_db, aluno, rota_alu
 
 
 def _selects_da_viagem(executar):
-    """Roda `executar` e devolve os SELECT na tabela viagem que usaram FOR UPDATE."""
+    """Runs `executar` and returns the SELECTs on the viagem table that used FOR UPDATE."""
     vistos: list[str] = []
 
     def capturar(conn, cursor, statement, parameters, context, executemany):

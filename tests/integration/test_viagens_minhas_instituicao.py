@@ -1,4 +1,4 @@
-"""GET /v1/viagens/minhas devolve a instituição de cada aluno da viagem."""
+"""GET /v1/viagens/minhas returns each student's institution on the trip."""
 
 import pytest
 
@@ -88,7 +88,7 @@ def test_varios_alunos_nao_fazem_n_mais_1(
     _db, motorista, prefeitura, ponto, viagem_futura_agendada_com_motorista, query_counter
 ):
     for i in range(4):
-        # uma instituição por aluno, senão o identity map esconde o N+1
+        # one institution per student, otherwise the identity map hides the N+1
         inst = _cria_instituicao(_db, prefeitura, codigo=f"inst{i}")
         a = AlunoFactory(prefeitura_id=prefeitura.id, instituicao_id=inst.id)
         _db.session.add(a)

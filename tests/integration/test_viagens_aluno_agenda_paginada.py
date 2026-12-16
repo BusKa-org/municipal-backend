@@ -1,4 +1,4 @@
-"""GET /viagens/aluno/agenda com limit, offset e rota_id (todos opcionais)."""
+"""GET /viagens/aluno/agenda with limit, offset and rota_id (all optional)."""
 
 from datetime import date, timedelta
 
@@ -88,7 +88,7 @@ def test_numero_de_consultas_nao_cresce_com_as_viagens(_db, aluno, cinco_viagens
             event.remove(_db.engine, "before_cursor_execute", anotar)
         return len(comandos)
 
-    aluno.client.get(URL)  # aquecimento: a primeira chamada faz consultas que as outras não fazem
+    aluno.client.get(URL)  # warm-up: the first call runs queries the others don't
     com_uma = contar(f"{URL}?limit=1")
     com_cinco = contar(URL)
 

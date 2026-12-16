@@ -1,4 +1,4 @@
-"""GET /v1/viagens/<id>/localizacao com sem_erro: viagem sem andamento não é falha."""
+"""GET /v1/viagens/<id>/localizacao with sem_erro: a trip not in progress isn't a failure."""
 
 from app.models.viagem import AlunosConfirmados
 

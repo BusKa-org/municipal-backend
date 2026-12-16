@@ -1,17 +1,16 @@
-"""O Swagger não pode prometer campo que o serviço descarta.
+"""Swagger must not promise a field the service drops.
 
-`app/api/contracts/*` documenta a API para o flask-restx. `app/schemas/*` é
-quem valida de verdade, e o `BaseSchema` usa `unknown = EXCLUDE`, então todo
-campo documentado que o schema não declara é silenciosamente jogado fora.
+`app/api/contracts/*` documents the API for flask-restx. `app/schemas/*` does the real
+validation, and `BaseSchema` uses `unknown = EXCLUDE`, so every documented field the
+schema doesn't declare is silently dropped.
 
-Estes testes fixam o resultado da auditoria: para cada modelo de request do
-contrato existe um schema correspondente, e nenhum campo sobra de um lado só.
+These tests pin the audit's result: every request model in the contracts has a
+matching schema, and no field is left on one side only.
 
-Guarda de escopo que continua valendo: 3 dos 31 `@api.expect` passam
-`validate=True` e por isso validam em runtime. São
-`dashboard_controller.py:41`, `notificacao_controller.py:33` e
-`ocorrencia_controller.py:55`. Editar esses models é mudança de comportamento,
-e nenhum deles é tocado aqui.
+A scope guard still applies: 3 of the 31 `@api.expect` pass `validate=True` and so
+validate at runtime: `dashboard_controller.py:41`, `notificacao_controller.py:33` and
+`ocorrencia_controller.py:55`. Editing those models is a behaviour change, and none of
+them is touched here.
 """
 
 import inspect
@@ -25,16 +24,16 @@ pytestmark = pytest.mark.integration
 
 
 def _campos_do_modelo(modulo, nome_do_modelo: str) -> set[str]:
-    """Nomes de campo declarados num `api.model("Nome", {...})` do contrato."""
+    """Field names declared in a contract's `api.model("Nome", {...})`."""
     fonte = inspect.getsource(modulo)
     i = fonte.index(f'"{nome_do_modelo}"')
-    # Só o dicionário deste modelo: para no primeiro fechamento do bloco.
+    # Only this model's dict: stop at the first closing of the block.
     corpo = fonte[i : fonte.index("\n    )", i)]
     return set(re.findall(r'"(\w+)":\s*fields\.', corpo)) - {nome_do_modelo}
 
 
 def test_onibus_nao_documenta_ano(_db):
-    # `ano` nunca existiu: não está no modelo Onibus, no schema nem no serviço.
+    # `ano` never existed: not in the Onibus model, the schema or the service.
     campos = _campos_do_modelo(onibus_contract, "OnibusCreateRequest")
 
     assert "ano" not in campos
@@ -43,8 +42,8 @@ def test_onibus_nao_documenta_ano(_db):
 
 
 def test_rota_update_nao_documenta_pontos_e_horarios(_db):
-    # `update_rota` trata apenas nome, motorista_padrao_id e veiculo_padrao_id.
-    # Pontos e horários têm endpoints próprios: `add_ponto` e `add_horario`.
+    # `update_rota` only handles nome, motorista_padrao_id and veiculo_padrao_id.
+    # Stops and schedules have their own endpoints: `add_ponto` and `add_horario`.
     campos = _campos_do_modelo(rota_contract, "RotaUpdateRequest")
 
     assert "pontos" not in campos
@@ -53,8 +52,7 @@ def test_rota_update_nao_documenta_pontos_e_horarios(_db):
 
 
 def test_motorista_create_nao_documenta_salario(_db):
-    # `Motorista` não tem coluna `salario`: ela saiu na migração `a1b2c3d4e5f6`.
-    # Mesma família de campo fantasma que sobrou de coluna removida.
+    # `Motorista` has no `salario` column: it was dropped in migration `a1b2c3d4e5f6`.
     campos = _campos_do_modelo(user_contract, "MotoristaCreateRequest")
 
     assert "salario" not in campos
@@ -62,16 +60,16 @@ def test_motorista_create_nao_documenta_salario(_db):
 
 
 def test_contratos_que_validam_em_runtime_nao_foram_tocados(_db):
-    """Guarda de escopo desta auditoria.
+    """Scope guard for this audit.
 
-    Três `@api.expect` passam `validate=True` e por isso validam de verdade.
-    Se alguém mover um deles para um contrato editado por esta auditoria, o
-    que era doc-only vira validação de runtime e a mudança deixa de ser segura.
-    Este teste falha se a contagem mudar, obrigando a revisitar o escopo.
+    Three `@api.expect` pass `validate=True` and so really validate. If someone moves
+    one of them into a contract edited by this audit, what was doc-only becomes runtime
+    validation and the change stops being safe. This test fails if the count changes,
+    forcing a scope review.
     """
     import pathlib
 
-    # Só o arquivo, sem o número da linha: editar o controller não deve quebrar esta guarda.
+    # File only, without the line number: editing the controller must not break this guard.
     ocorrencias = []
     for f in pathlib.Path("app/api/controllers").glob("*.py"):
         for linha in f.read_text().split("\n"):

@@ -4,7 +4,7 @@ from app.services import instituicao_service
 
 
 def _inst(_db, prefeitura, nome, sigla=None, codigo=None, com_parada=True):
-    """Instituição da prefeitura. Por padrão com parada: o aluno só enxerga as que têm."""
+    """An institution of the prefeitura. Has a stop by default: students only see those."""
     ponto_id = None
     if com_parada:
         ponto = Ponto(

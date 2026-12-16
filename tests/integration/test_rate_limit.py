@@ -217,7 +217,7 @@ def test_limitador_desligado_na_suite(client):
 def test_token_revogado_conta_pelo_ip(app, aluno, _db):
     with app.app_context():
         token = create_access_token(identity=str(aluno.user.id))
-    # Senha trocada depois de emitido: o token foi revogado.
+    # Password changed after issue: the token was revoked.
     aluno.user.senha_alterada_em = datetime.now(UTC) + timedelta(seconds=5)
     _db.session.commit()
     with app.test_request_context(

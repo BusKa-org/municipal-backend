@@ -1,13 +1,13 @@
-"""Testes do próprio harness: contra qual banco a suíte roda.
+"""Tests for the harness itself: which database the suite runs against.
 
-Existe por causa de um bug real no harness de teste. O `tests/conftest.py` mandava
-`SQLALCHEMY_DATABASE_URI="sqlite://"` depois de `create_app()`, o Flask-SQLAlchemy
-já tinha lido a URI dentro de `init_app()` e a engine continuava apontada para o
-Postgres de desenvolvimento. O config dizia uma coisa, a conexão fazia outra, e o
-`drop_all()` do fixture `_db` apagava o banco de dev a cada rodada.
+It exists because of a real bug in the test harness. `tests/conftest.py` set
+`SQLALCHEMY_DATABASE_URI="sqlite://"` after `create_app()`, Flask-SQLAlchemy had already
+read the URI inside `init_app()` and the engine still pointed at the development
+Postgres. The config said one thing, the connection did another, and the `_db`
+fixture's `drop_all()` wiped the dev database on every run.
 
-Cada teste aqui afirma o alvo **real** da engine. A divergência entre
-`app.config` e `db.engine.url` é o que precisa continuar visível.
+Each test here asserts the engine's **real** target. A mismatch between `app.config`
+and `db.engine.url` is what must stay visible.
 """
 
 import pytest
@@ -30,7 +30,7 @@ def test_engine_nao_aponta_para_o_banco_de_desenvolvimento(_db):
 
 
 def test_config_e_engine_concordam(app, _db):
-    """O config precisa descrever a conexão que existe de verdade."""
+    """The config must describe the connection that really exists."""
     assert app.config["SQLALCHEMY_DATABASE_URI"] == _db.engine.url.render_as_string(
         hide_password=False
     )

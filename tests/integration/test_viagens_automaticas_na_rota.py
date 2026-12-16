@@ -57,7 +57,7 @@ def test_trocar_motorista_atualiza_so_as_viagens_futuras_agendadas(_db, gestor, 
     _db.session.commit()
     hoje = date.today()
     horario = _horario_operando_em(_db, rota, hoje + timedelta(days=3))
-    # Sem ônibus, como as viagens geradas antes da checagem de alocação.
+    # No bus, like the trips generated before the allocation check.
     futura = _viagem(_db, horario, hoje + timedelta(days=3))
     em_andamento = _viagem(_db, horario, hoje + timedelta(days=4), status=StatusViagem.EM_ANDAMENTO)
     finalizada = _viagem(_db, horario, hoje + timedelta(days=5), status=StatusViagem.FINALIZADA)

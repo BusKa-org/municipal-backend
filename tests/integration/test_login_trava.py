@@ -1,4 +1,4 @@
-"""Trava de login por e-mail com espera exponencial."""
+"""Per-e-mail login lockout with exponential backoff."""
 
 from datetime import UTC, datetime, timedelta
 
@@ -34,10 +34,10 @@ def test_espera_dobra_a_cada_falha_ate_o_teto():
 def test_quatro_erros_nao_travam_e_o_quinto_trava_ate_a_senha_certa(client, aluno, _db):
     email = aluno.user.email
     _errar(client, email, 4)
-    assert _entrar(client, email, SENHA).status_code == 200  # ainda não travou
+    assert _entrar(client, email, SENHA).status_code == 200  # not locked yet
 
     _errar(client, email, 5)
-    travado = _entrar(client, email, SENHA)  # senha certa, mas travado
+    travado = _entrar(client, email, SENHA)  # right password, but locked
     assert travado.status_code == 429
     assert "Muitas tentativas" in travado.get_json()["error"]["message"]
 
@@ -49,7 +49,7 @@ def test_cada_falha_depois_do_limite_dobra_a_espera(client, aluno, _db):
     assert 25 <= (primeira.bloqueado_ate - datetime.now(UTC)).total_seconds() <= 30
 
     _destravar(_db, email)
-    assert _entrar(client, email, "errada-errada").status_code == 401  # 6ª falha
+    assert _entrar(client, email, "errada-errada").status_code == 401  # 6th failure
     _db.session.expire_all()
     segunda = _db.session.get(LoginTentativa, email.lower())
     assert 55 <= (segunda.bloqueado_ate - datetime.now(UTC)).total_seconds() <= 60
