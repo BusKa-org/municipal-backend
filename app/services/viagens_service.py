@@ -61,19 +61,21 @@ def _carga_da_listagem():
     )
 
 
-_DIAS_DA_SEMANA = (
-    DiaDaSemana.SEG,
-    DiaDaSemana.TER,
-    DiaDaSemana.QUA,
-    DiaDaSemana.QUI,
-    DiaDaSemana.SEX,
-    DiaDaSemana.SAB,
-    DiaDaSemana.DOM,
-)
-
-
 def _get_dia_semana_enum(data_obj: date) -> DiaDaSemana:
-    return _DIAS_DA_SEMANA[data_obj.weekday()]
+    """Convert weekday (0=Monday) to DiaDaSemana enum."""
+    dias_map = {
+        0: DiaDaSemana.SEG,
+        1: DiaDaSemana.TER,
+        2: DiaDaSemana.QUA,
+        3: DiaDaSemana.QUI,
+        4: DiaDaSemana.SEX,
+        5: DiaDaSemana.SAB,
+        6: DiaDaSemana.DOM,
+    }
+    dia = dias_map.get(data_obj.weekday())
+    if not dia:
+        raise ValidationError("Data inválida para cálculo do dia da semana")
+    return dia
 
 
 def _popular_dados_da_viagem(viagem_obj: Viagem, rota_obj: Rota, horario: HorarioRota) -> None:
