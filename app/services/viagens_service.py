@@ -80,30 +80,41 @@ def _get_dia_semana_enum(data_obj: date) -> DiaDaSemana:
 
 def _popular_dados_da_viagem(viagem_obj: Viagem, rota_obj: Rota, horario: HorarioRota) -> None:
     """Copia os alunos inscritos e os pontos da rota (no sentido do horário) para a viagem."""
-    aluno_ids = [
-        aluno_id
-        for (aluno_id,) in db.session.query(Aluno.usuario_id)
-        .join(RotaAluno, RotaAluno.aluno_id == Aluno.usuario_id)
-        .filter(RotaAluno.rota_id == rota_obj.id)
-    ]
-    for aluno_id in aluno_ids:
-        db.session.add(
-            AlunosConfirmados(
-                viagem_id=viagem_obj.id,
-                aluno_id=aluno_id,
-                confirmacao=False,
-                ponto_embarque_id=None,
-                ponto_destino_id=None,
-            )
+    inscricoes = db.session.query(RotaAluno).filter_by(rota_id=rota_obj.id).all()
+
+    # Batch load all alunos to avoid N+1 queries
+    aluno_ids = [i.aluno_id for i in inscricoes]
+    if aluno_ids:
+        alunos = db.session.query(Aluno).filter(Aluno.usuario_id.in_(aluno_ids)).all()
+        alunos_map = {a.usuario_id: a for a in alunos}
+    else:
+        alunos_map = {}
+
+    for inscricao in inscricoes:
+        aluno = alunos_map.get(inscricao.aluno_id)
+        if not aluno:
+            continue
+
+        conf = AlunosConfirmados(
+            viagem_id=viagem_obj.id,
+            aluno_id=aluno.usuario_id,
+            confirmacao=False,
+            ponto_embarque_id=None,
+            ponto_destino_id=None,
         )
+        db.session.add(conf)
 
     pontos_rota = (
         db.session.query(RotaPonto).filter_by(rota_id=rota_obj.id).order_by(RotaPonto.ordem).all()
     )
-    for ordem, pr in enumerate(pontos_no_sentido(pontos_rota, horario.sentido), start=1):
-        db.session.add(
-            ViagemPonto(viagem_id=viagem_obj.id, ponto_id=pr.ponto_id, ordem=ordem, visitado=False)
+
+    ordem_real = 1
+    for pr in pontos_no_sentido(pontos_rota, horario.sentido):
+        vp = ViagemPonto(
+            viagem_id=viagem_obj.id, ponto_id=pr.ponto_id, ordem=ordem_real, visitado=False
         )
+        db.session.add(vp)
+        ordem_real += 1
 
 
 def get_proximas_viagens_aluno(
