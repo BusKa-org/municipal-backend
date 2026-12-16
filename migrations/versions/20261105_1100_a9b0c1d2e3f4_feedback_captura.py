@@ -1,4 +1,4 @@
-"""feedback guarda o tamanho da janela e a imagem da tela no momento do relato
+"""feedback stores the window size and a screenshot taken at report time
 
 Revision ID: a9b0c1d2e3f4
 Revises: f8a9b0c1d2e3

@@ -1,4 +1,4 @@
-"""evento_telemetria guarda os eventos de uso enviados pelo app
+"""evento_telemetria stores the usage events sent by the app
 
 Revision ID: c1d2e3f4a5b6
 Revises: b0c1d2e3f4a5

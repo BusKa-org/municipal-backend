@@ -1,4 +1,4 @@
-"""prefeitura.aceita_alunos_de_fora libera as rotas para alunos de outras prefeituras
+"""prefeitura.aceita_alunos_de_fora opens the routes to students from other prefeituras
 
 Revision ID: e3f4a5b6c7d8
 Revises: d2e3f4a5b6c7

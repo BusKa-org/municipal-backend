@@ -1,11 +1,11 @@
-"""ajuste de dados da demo: o ponto da instituição UFCG entra na rota de ida
+"""demo data fix: the UFCG institution's stop joins the outbound route
 
-A rota "Galante -> UFCG" tinha uma parada comum chamada "UFCG", que não era o ponto da instituição
-cadastrada. Alunos da UFCG recebiam "Esta instituição não faz parte da rota da viagem".
-A parada da ida passa a ser o ponto da instituição (o mesmo da rota da volta) e a instituição UFCG
-duplicada, sem aluno e sem referência, é apagada.
+The "Galante -> UFCG" route had a plain stop called "UFCG" that wasn't the registered
+institution's point. UFCG students got "Esta instituição não faz parte da rota da viagem".
+The outbound stop becomes the institution's point (the same as on the return route) and the
+duplicate UFCG institution, with no students and no references, is deleted.
 
-Os ids são os da demo. Em qualquer outro banco nenhuma linha casa e a migração não altera nada.
+The ids are the demo's. On any other database no row matches and the migration changes nothing.
 
 Revision ID: d6e7f8a9b0c1
 Revises: c5d6e7f8a9b0
@@ -32,7 +32,7 @@ def upgrade() -> None:
     """Upgrade database schema."""
     conexao = op.get_bind()
 
-    # Só mexe se o ponto da instituição existe: sem ele a troca deixaria a rota sem a parada.
+    # Only acts if the institution's point exists: otherwise the route would lose the stop.
     existe = conexao.execute(
         sa.text("SELECT 1 FROM ponto WHERE id = :id"), {"id": PONTO_DA_INSTITUICAO}
     ).first()
@@ -47,7 +47,7 @@ def upgrade() -> None:
         ),
         {"novo": PONTO_DA_INSTITUICAO, "antigo": PONTO_COMUM_UFCG},
     )
-    # As viagens agendadas já tinham a parada antiga copiada. As finalizadas ficam como foram.
+    # Scheduled trips already had the old stop copied. Finished ones stay as they were.
     conexao.execute(
         sa.text(
             "UPDATE viagem_ponto SET ponto_id = :novo "
@@ -57,7 +57,7 @@ def upgrade() -> None:
         ),
         {"novo": PONTO_DA_INSTITUICAO, "antigo": PONTO_COMUM_UFCG},
     )
-    # O ponto aparece como destino da ida e como saída da volta: o nome fica "UFCG".
+    # The point is the outbound destination and the return departure: its name stays "UFCG".
     conexao.execute(
         sa.text("UPDATE ponto SET apelido = 'UFCG' WHERE id = :id AND apelido = 'UFCG (saída)'"),
         {"id": PONTO_DA_INSTITUICAO},
@@ -74,4 +74,4 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    """Ajuste de dados sem volta: o backup anterior ao deploy é o caminho para desfazer."""
+    """Irreversible data fix: the pre-deploy backup is the way to undo it."""

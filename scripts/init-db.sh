@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Inicializa o banco de produção de forma idempotente:
-# - Cria extensão uuid-ossp se não existir
-# - Aplica migrações Alembic (no-op se já estiver em dia)
-# - Roda seed (pula se já houver dados)
-# NÃO apaga nem altera dados existentes.
+# Initializes the production database idempotently:
+# - Creates the uuid-ossp extension if missing
+# - Applies Alembic migrations (no-op if up to date)
+# - Runs the seed (skipped if there is data already)
+# Does NOT delete or change existing data.
 set -e
 
 CONTAINER_DB="${CONTAINER_DB:-buska_db_prod}"

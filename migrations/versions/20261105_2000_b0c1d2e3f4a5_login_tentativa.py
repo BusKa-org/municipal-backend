@@ -1,4 +1,4 @@
-"""login_tentativa guarda as falhas seguidas de login por e-mail
+"""login_tentativa stores consecutive login failures per e-mail
 
 Revision ID: b0c1d2e3f4a5
 Revises: a9b0c1d2e3f4

@@ -1,4 +1,4 @@
-"""aluno_horario_ponto guarda os pontos que o aluno usa em cada horário da rota
+"""aluno_horario_ponto stores the stops a student uses at each route schedule
 
 Revision ID: f4a5b6c7d8e9
 Revises: e3f4a5b6c7d8

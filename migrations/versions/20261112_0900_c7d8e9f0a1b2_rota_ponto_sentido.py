@@ -1,10 +1,10 @@
-"""rota_ponto: sentido do ponto (AMBOS, IDA ou VOLTA)
+"""rota_ponto: stop direction (AMBOS, IDA or VOLTA)
 
 Revision ID: c7d8e9f0a1b2
 Revises: b6c7d8e9f0a1
 Create Date: 2026-11-12 09:00:00.000000+00:00
 
-Os pontos que já existem ficam AMBOS, então nada muda para as rotas atuais.
+Existing stops become AMBOS, so nothing changes for current routes.
 """
 
 from typing import Sequence, Union

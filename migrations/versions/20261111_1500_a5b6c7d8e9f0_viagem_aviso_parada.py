@@ -1,4 +1,4 @@
-"""viagem.aviso_parada_enviado evita avisar o motorista parado mais de uma vez
+"""viagem.aviso_parada_enviado avoids warning the stopped driver more than once
 
 Revision ID: a5b6c7d8e9f0
 Revises: f4a5b6c7d8e9

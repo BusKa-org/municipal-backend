@@ -1,4 +1,4 @@
-"""feedback guarda o aparelho e a versão do sistema
+"""feedback stores the device and OS version
 
 Revision ID: e7f8a9b0c1d2
 Revises: d6e7f8a9b0c1

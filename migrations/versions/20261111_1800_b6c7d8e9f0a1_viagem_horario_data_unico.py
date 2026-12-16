@@ -1,11 +1,11 @@
-"""viagem: uma viagem por horario em cada dia
+"""viagem: one trip per schedule per day
 
 Revision ID: b6c7d8e9f0a1
 Revises: a5b6c7d8e9f0
 Create Date: 2026-11-11 18:00:00.000000+00:00
 
-Se o banco já tiver duas viagens no mesmo horário e dia, a migration falha e nada é
-alterado. Nesse caso é preciso decidir à mão qual das duas manter.
+If the database already has two trips on the same schedule and day, the migration fails and
+nothing changes. Then someone has to decide by hand which one to keep.
 """
 
 from typing import Sequence, Union

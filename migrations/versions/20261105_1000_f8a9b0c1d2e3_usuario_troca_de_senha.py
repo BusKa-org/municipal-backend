@@ -1,4 +1,4 @@
-"""usuario guarda quando a senha mudou e a trava de tentativas da troca de senha
+"""usuario stores when the password changed and the password-change attempt lock
 
 Revision ID: f8a9b0c1d2e3
 Revises: e7f8a9b0c1d2

@@ -1,4 +1,4 @@
-"""demo: localizacao do onibus compartilhada pelos alunos (viagem_relato)
+"""demo: bus location shared by the students (viagem_relato)
 
 Revision ID: d8e9f0a1b2c3
 Revises: c7d8e9f0a1b2

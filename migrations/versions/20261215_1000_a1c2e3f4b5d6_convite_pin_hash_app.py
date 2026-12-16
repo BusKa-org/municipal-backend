@@ -1,4 +1,4 @@
-"""convite: hash do PIN conferido só com o e-mail (cadastro pelo app)
+"""convite: hash of the PIN checked with the e-mail only (sign-up in the app)
 
 Revision ID: a1c2e3f4b5d6
 Revises: f0a1b2c3d4e5

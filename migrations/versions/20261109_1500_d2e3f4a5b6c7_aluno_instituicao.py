@@ -1,4 +1,4 @@
-"""aluno_instituicao guarda as instituições extras de cada aluno
+"""aluno_instituicao stores each student's extra institutions
 
 Revision ID: d2e3f4a5b6c7
 Revises: c1d2e3f4a5b6
