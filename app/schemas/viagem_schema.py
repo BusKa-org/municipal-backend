@@ -191,10 +191,6 @@ class ViagemListQuerySchema(BaseSchema):
 # ==========================================
 
 
-class MessageResponseSchema(BaseSchema):
-    message = fields.String(required=True)
-
-
 class ViagemLoteResponseSchema(BaseSchema):
     total_rotas_analisadas = fields.Integer(required=True)
     viagens_criadas = fields.Integer(required=True)

@@ -27,10 +27,6 @@ class User(UserMixin, db.Model):
 
     __mapper_args__ = {"polymorphic_identity": UserRole.USER, "polymorphic_on": "role"}
 
-    @property
-    def is_gestor(self):
-        return self.role == UserRole.GESTOR
-
 
 class Motorista(User):
     __tablename__ = "motorista"
