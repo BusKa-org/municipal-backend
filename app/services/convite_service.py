@@ -81,13 +81,19 @@ def _expirar_vencidos(prefeitura_id) -> None:
     invites.expire_overdue(db.session, Convite, Convite.prefeitura_id == prefeitura_id)
 
 
+# ─── Gestor: create in batch ───────────────────────────────────────────────────
+
+
 def _texto(item: dict[str, Any], campo: str) -> str | None:
     valor = item.get(campo)
     if valor is None:
         return None
     if not isinstance(valor, str):
         raise ValidationError(f"O campo {campo} deve ser texto")
-    return valor.strip() or None
+    valor = valor.strip()
+    if valor == "":
+        return None
+    return valor
 
 
 def _ids_validos(modelo, itens: list[dict[str, Any]], campo: str, prefeitura_id) -> set[str]:
@@ -101,14 +107,17 @@ def _ids_validos(modelo, itens: list[dict[str, Any]], campo: str, prefeitura_id)
             candidatos.append(validate_uuid(valor.strip(), campo))
         except ValidationError:
             continue
+    ids: set[str] = set()
     if not candidatos:
-        return set()
+        return ids
     linhas = (
         db.session.query(modelo.id)
         .filter(modelo.prefeitura_id == prefeitura_id, modelo.id.in_(candidatos))
         .all()
     )
-    return {str(linha[0]) for linha in linhas}
+    for linha in linhas:
+        ids.add(str(linha[0]))
+    return ids
 
 
 def _id_opcional(item: dict[str, Any], campo: str, rotulo: str, validos: set[str]) -> str | None:
@@ -183,18 +192,21 @@ def criar_convites(gestor_id: str, itens: list[dict[str, Any]]) -> list[dict[str
     gestor_uuid = gestor.id
     _expirar_vencidos(prefeitura_id)
 
-    # Bulk queries: the query count doesn't grow with the batch size.
-    emails = [item["email"].strip().lower() for item in itens if isinstance(item.get("email"), str)]
-    emails_com_conta = {
-        linha[0] for linha in db.session.query(User.email).filter(User.email.in_(emails)).all()
-    }
+    emails: list[str] = []
+    for item in itens:
+        if isinstance(item.get("email"), str):
+            emails.append(item["email"].strip().lower())
+    emails_com_conta: set[str] = set()
+    for linha in db.session.query(User.email).filter(User.email.in_(emails)).all():
+        emails_com_conta.add(linha[0])
+    por_email: dict[str, Convite] = {}
     consulta = Convite.query.filter(
         Convite.prefeitura_id == prefeitura_id,
         Convite.email.in_(emails),
         Convite.status.in_([PENDENTE, ENVIADO, EXPIRADO]),
     )
-    por_email: dict[str, Convite] = {existente.email: existente for existente in consulta.all()}
-    # Extra routes go into the same check as the main one, in a single query.
+    for existente in consulta.all():
+        por_email[existente.email] = existente
     rotas_citadas = list(itens)
     for item in itens:
         if isinstance(item.get("rotas_extras_ids"), list):
@@ -208,7 +220,9 @@ def criar_convites(gestor_id: str, itens: list[dict[str, Any]]) -> list[dict[str
     gravados: dict[str, Convite] = {}
     with transactional(db.session):
         for posicao, item in enumerate(itens, start=1):
-            email_informado = item["email"] if isinstance(item.get("email"), str) else ""
+            email_informado = ""
+            if isinstance(item.get("email"), str):
+                email_informado = item["email"]
             try:
                 dados = _validar_item(item, validos)
             except ValidationError as erro:
@@ -252,7 +266,6 @@ def criar_convites(gestor_id: str, itens: list[dict[str, Any]]) -> list[dict[str
             gravados[email] = convite
             resultados.append(_linha(posicao, email, resultado))
 
-        # The new invite's id only exists after the flush.
         db.session.flush()
         for linha in resultados:
             if linha["resultado"] in ("CRIADO", "RENOVADO"):
@@ -265,6 +278,9 @@ def criar_convites(gestor_id: str, itens: list[dict[str, Any]]) -> list[dict[str
         details={"linhas": len(itens)},
     )
     return resultados
+
+
+# ─── Gestor: list, resend, cancel ──────────────────────────────────────────────
 
 
 def listar_convites(gestor_id: str, status: str | None = None) -> list[Convite]:
@@ -327,6 +343,9 @@ def cancelar_convite(gestor_id: str, convite_id: str) -> None:
         resource_type="convite",
         resource_id=str(convite.id),
     )
+
+
+# ─── Invited aluno: PIN and acceptance ─────────────────────────────────────────
 
 
 def _hash_pin_app(settings: Settings, convite: Convite, pin: str) -> str:
@@ -531,6 +550,9 @@ def _depois_do_aceite(aluno: Aluno, convite_id: str) -> Aluno:
         resource_id=convite_id,
     )
     return aluno
+
+
+# ─── Sending the e-mail (called by job_convites) ───────────────────────────────
 
 
 def _montar_email(settings: Settings, convite: Convite, link: str, pin: str) -> invites.InviteEmail:

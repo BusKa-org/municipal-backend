@@ -175,7 +175,8 @@ def list_my_rotas(user_id: str) -> list[Rota]:
 
     match user.role:
         case UserRole.ALUNO:
-            rota_ids = [i.rota_id for i in RotaAluno.query.filter_by(aluno_id=user.id).all()]
+            inscricoes = RotaAluno.query.filter_by(aluno_id=user.id).all()
+            rota_ids = [i.rota_id for i in inscricoes]
             return Rota.query.filter(Rota.id.in_(rota_ids)).all()
         case UserRole.MOTORISTA:
             return Rota.query.filter_by(motorista_padrao_id=user.id).all()
@@ -226,7 +227,8 @@ def gerenciar_inscricao_aluno(user_id: str, rota_id: str, data: dict[str, Any]) 
             return {"message": "Aluno já inscrito nesta rota"}
 
         with transactional(db.session):
-            db.session.add(RotaAluno(rota_id=rota.id, aluno_id=aluno.id))
+            nova_inscricao = RotaAluno(rota_id=rota.id, aluno_id=aluno.id)
+            db.session.add(nova_inscricao)
 
         audit_logger.log_user_action(
             action="subscribe_route",
@@ -385,9 +387,11 @@ def create_rota(gestor_id: str, data: dict[str, Any]) -> Rota:
                 db.session.add(novo_horario)
                 db.session.flush()
 
-                for dia_str in h_data.get("dias", []):
+                dias_list = h_data.get("dias", [])
+                for dia_str in dias_list:
                     if dia_str in ["SEG", "TER", "QUA", "QUI", "SEX", "SAB", "DOM"]:
-                        db.session.add(DiasOperacao(horario_rota_id=novo_horario.id, dia=dia_str))
+                        novo_dia = DiasOperacao(horario_rota_id=novo_horario.id, dia=dia_str)
+                        db.session.add(novo_dia)
 
     gerar_viagens_da_rota(rota.id)
 
@@ -486,7 +490,8 @@ def add_horario(gestor_id: str, rota_id: str, data: dict[str, Any]) -> HorarioRo
         db.session.flush()
 
         for dia_str in dias_list:
-            db.session.add(DiasOperacao(horario_rota_id=novo_horario.id, dia=DiaDaSemana(dia_str)))
+            novo_dia = DiasOperacao(horario_rota_id=novo_horario.id, dia=DiaDaSemana(dia_str))
+            db.session.add(novo_dia)
 
     gerar_viagens_da_rota(rota.id)
 
@@ -494,7 +499,8 @@ def add_horario(gestor_id: str, rota_id: str, data: dict[str, Any]) -> HorarioRo
 
 
 def get_horarios(user_id: str, rota_id: str) -> list:
-    return _get_rota_para_leitura(user_id, rota_id).grade_horarios
+    rota = _get_rota_para_leitura(user_id, rota_id)
+    return rota.grade_horarios
 
 
 def get_by_id(user_id: str, rota_id: str) -> Rota:
@@ -539,15 +545,21 @@ def update_rota(user_id: str, rota_id: str, data: dict[str, Any]) -> Rota:
     )
 
     with transactional(db.session):
-        for campo in (
-            "nome",
-            "motorista_padrao_id",
-            "veiculo_padrao_id",
-            "duracao_estimada_minutos",
-        ):
-            if campo in data:
-                setattr(rota, campo, data[campo])
-                updated_fields.append(campo)
+        if "nome" in data:
+            rota.nome = data.get("nome")
+            updated_fields.append("nome")
+
+        if "motorista_padrao_id" in data:
+            rota.motorista_padrao_id = data.get("motorista_padrao_id")
+            updated_fields.append("motorista_padrao_id")
+
+        if "veiculo_padrao_id" in data:
+            rota.veiculo_padrao_id = data.get("veiculo_padrao_id")
+            updated_fields.append("veiculo_padrao_id")
+
+        if "duracao_estimada_minutos" in data:
+            rota.duracao_estimada_minutos = data.get("duracao_estimada_minutos")
+            updated_fields.append("duracao_estimada_minutos")
 
         # Future trips were already generated with the old driver, bus and duration.
         if {"motorista_padrao_id", "veiculo_padrao_id", "duracao_estimada_minutos"} & data.keys():
@@ -659,8 +671,13 @@ def _endereco_em_texto(endereco: Any) -> str | None:
     rua = endereco.logradouro
     if rua and endereco.numero:
         rua = f"{rua}, {endereco.numero}"
-    partes = [parte for parte in (rua, endereco.bairro) if parte]
-    return " - ".join(partes) or None
+    partes = []
+    for parte in (rua, endereco.bairro):
+        if parte:
+            partes.append(parte)
+    if not partes:
+        return None
+    return " - ".join(partes)
 
 
 def get_pontos_by_rota(
@@ -712,15 +729,17 @@ def _lista_ordem_instituicoes(rota_id: Any) -> list[dict[str, Any]]:
         .order_by(RotaInstituicaoOrdem.ordem.asc())
         .all()
     )
-    return [
-        {
-            "instituicao_id": str(linha.instituicao_id),
-            "nome": linha.instituicao.nome,
-            "tipo": linha.instituicao.tipo.value,
-            "ordem": linha.ordem,
-        }
-        for linha in linhas
-    ]
+    resultado = []
+    for linha in linhas:
+        resultado.append(
+            {
+                "instituicao_id": str(linha.instituicao_id),
+                "nome": linha.instituicao.nome,
+                "tipo": linha.instituicao.tipo.value,
+                "ordem": linha.ordem,
+            }
+        )
+    return resultado
 
 
 def _exige_gestor_ou_motorista(user_id: str) -> None:

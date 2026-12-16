@@ -61,47 +61,59 @@ def _carga_da_listagem():
     )
 
 
-_DIAS_DA_SEMANA = (
-    DiaDaSemana.SEG,
-    DiaDaSemana.TER,
-    DiaDaSemana.QUA,
-    DiaDaSemana.QUI,
-    DiaDaSemana.SEX,
-    DiaDaSemana.SAB,
-    DiaDaSemana.DOM,
-)
-
-
 def _get_dia_semana_enum(data_obj: date) -> DiaDaSemana:
-    return _DIAS_DA_SEMANA[data_obj.weekday()]
+    """Convert weekday (0=Monday) to DiaDaSemana enum."""
+    dias_map = {
+        0: DiaDaSemana.SEG,
+        1: DiaDaSemana.TER,
+        2: DiaDaSemana.QUA,
+        3: DiaDaSemana.QUI,
+        4: DiaDaSemana.SEX,
+        5: DiaDaSemana.SAB,
+        6: DiaDaSemana.DOM,
+    }
+    dia = dias_map.get(data_obj.weekday())
+    if not dia:
+        raise ValidationError("Data inválida para cálculo do dia da semana")
+    return dia
 
 
 def _popular_dados_da_viagem(viagem_obj: Viagem, rota_obj: Rota, horario: HorarioRota) -> None:
     """Copies the subscribed students and the route's stops (in the schedule's direction) to the trip."""
-    aluno_ids = [
-        aluno_id
-        for (aluno_id,) in db.session.query(Aluno.usuario_id)
-        .join(RotaAluno, RotaAluno.aluno_id == Aluno.usuario_id)
-        .filter(RotaAluno.rota_id == rota_obj.id)
-    ]
-    for aluno_id in aluno_ids:
-        db.session.add(
-            AlunosConfirmados(
-                viagem_id=viagem_obj.id,
-                aluno_id=aluno_id,
-                confirmacao=False,
-                ponto_embarque_id=None,
-                ponto_destino_id=None,
-            )
+    inscricoes = db.session.query(RotaAluno).filter_by(rota_id=rota_obj.id).all()
+
+    aluno_ids = [i.aluno_id for i in inscricoes]
+    if aluno_ids:
+        alunos = db.session.query(Aluno).filter(Aluno.usuario_id.in_(aluno_ids)).all()
+        alunos_map = {a.usuario_id: a for a in alunos}
+    else:
+        alunos_map = {}
+
+    for inscricao in inscricoes:
+        aluno = alunos_map.get(inscricao.aluno_id)
+        if not aluno:
+            continue
+
+        conf = AlunosConfirmados(
+            viagem_id=viagem_obj.id,
+            aluno_id=aluno.usuario_id,
+            confirmacao=False,
+            ponto_embarque_id=None,
+            ponto_destino_id=None,
         )
+        db.session.add(conf)
 
     pontos_rota = (
         db.session.query(RotaPonto).filter_by(rota_id=rota_obj.id).order_by(RotaPonto.ordem).all()
     )
-    for ordem, pr in enumerate(pontos_no_sentido(pontos_rota, horario.sentido), start=1):
-        db.session.add(
-            ViagemPonto(viagem_id=viagem_obj.id, ponto_id=pr.ponto_id, ordem=ordem, visitado=False)
+
+    ordem_real = 1
+    for pr in pontos_no_sentido(pontos_rota, horario.sentido):
+        vp = ViagemPonto(
+            viagem_id=viagem_obj.id, ponto_id=pr.ponto_id, ordem=ordem_real, visitado=False
         )
+        db.session.add(vp)
+        ordem_real += 1
 
 
 def get_proximas_viagens_aluno(
@@ -156,30 +168,31 @@ def get_proximas_viagens_aluno(
 
     viagens = query.all()
 
-    # Students per route in one query, instead of one count per trip.
     rotas_da_pagina = {viagem.horario_rota.rota_id for viagem in viagens}
     totais_por_rota: dict[Any, int] = {}
     if rotas_da_pagina:
-        totais_por_rota = dict(
+        linhas = (
             db.session.query(RotaAluno.rota_id, func.count())
             .filter(RotaAluno.rota_id.in_(rotas_da_pagina))
             .group_by(RotaAluno.rota_id)
             .all()
         )
+        for rota_da_linha, total in linhas:
+            totais_por_rota[rota_da_linha] = total
 
     # Stop suggestion per trip: the institution on one side, the remembered default on the other.
     ponto_instituicao = _ponto_da_instituicao(aluno)
-    inscricoes = {i.rota_id: i for i in RotaAluno.query.filter_by(aluno_id=aluno.id).all()}
+    inscricoes: dict[Any, RotaAluno] = {}
+    for inscricao in RotaAluno.query.filter_by(aluno_id=aluno.id).all():
+        inscricoes[inscricao.rota_id] = inscricao
     padroes_por_horario: dict[Any, PadraoPontosAluno] = {}
     horarios_da_pagina = {viagem.horario_rota_id for viagem in viagens}
     if horarios_da_pagina:
-        padroes_por_horario = {
-            padrao.horario_rota_id: padrao
-            for padrao in PadraoPontosAluno.query.filter(
-                PadraoPontosAluno.aluno_id == aluno.id,
-                PadraoPontosAluno.horario_rota_id.in_(horarios_da_pagina),
-            ).all()
-        }
+        for padrao_salvo in PadraoPontosAluno.query.filter(
+            PadraoPontosAluno.aluno_id == aluno.id,
+            PadraoPontosAluno.horario_rota_id.in_(horarios_da_pagina),
+        ).all():
+            padroes_por_horario[padrao_salvo.horario_rota_id] = padrao_salvo
 
     for viagem in viagens:
         inscricao = inscricoes[viagem.horario_rota.rota_id]
@@ -431,9 +444,10 @@ def _avisar_motorista_do_cancelamento(
         AlunosConfirmados.confirmacao.is_(True),
         AlunosConfirmados.aluno_id != aluno_id,
     ).all()
-    ainda_usados = {
-        p for conf in restantes for p in (conf.ponto_embarque_id, conf.ponto_destino_id)
-    }
+    ainda_usados = set()
+    for conf in restantes:
+        ainda_usados.add(conf.ponto_embarque_id)
+        ainda_usados.add(conf.ponto_destino_id)
 
     sem_ninguem: list[str] = []
     for ponto_id in (embarque_id, destino_id):
@@ -481,19 +495,27 @@ def listar_pontos_embarque(user_id: str, viagem_id: str) -> list[dict]:
         .all()
     )
 
-    validos = pontos_no_sentido([rp for rp, _ponto in pontos_query], horario.sentido)
-    return [
-        {
-            "ponto_id": str(ponto_obj.id),
-            "apelido": ponto_obj.apelido,
-            "latitude": float(ponto_obj.latitude),
-            "longitude": float(ponto_obj.longitude),
-            "ordem": rp.ordem,
-            "sentido": rp.sentido,
-        }
-        for rp, ponto_obj in pontos_query
-        if rp in validos
-    ]
+    rota_pontos = []
+    for rp, _ponto in pontos_query:
+        rota_pontos.append(rp)
+    validos = pontos_no_sentido(rota_pontos, horario.sentido)
+
+    resultado = []
+    for rp, ponto_obj in pontos_query:
+        if rp not in validos:
+            continue
+        resultado.append(
+            {
+                "ponto_id": str(ponto_obj.id),
+                "apelido": ponto_obj.apelido,
+                "latitude": float(ponto_obj.latitude),
+                "longitude": float(ponto_obj.longitude),
+                "ordem": rp.ordem,
+                "sentido": rp.sentido,
+            }
+        )
+
+    return resultado
 
 
 def _resolver_horario(rota: Rota, dia: DiaDaSemana, horario_rota_id: Any) -> HorarioRota:
@@ -861,12 +883,13 @@ def calcular_km_percorrido(viagem_id: Any) -> float:
         .all()
     )
 
-    distancia_metros = sum(
-        haversine_distance_meters(
+    distancia_metros = 0.0
+    for i in range(len(rastros) - 1):
+        p1 = rastros[i]
+        p2 = rastros[i + 1]
+        distancia_metros += haversine_distance_meters(
             float(p1.latitude), float(p1.longitude), float(p2.latitude), float(p2.longitude)
         )
-        for p1, p2 in zip(rastros, rastros[1:], strict=False)
-    )
     return round(distancia_metros / 1000.0, 2)
 
 
@@ -1054,7 +1077,10 @@ def adicionar_ponto_na_viagem(user_id: str, viagem_id: str, data: dict[str, Any]
             nova_ordem = len(viagem.pontos_visitados) + 1
         else:
             # Right after the last visited stop; the unvisited ones move down one position.
-            ultima_visitada = max([0, *(p.ordem for p in viagem.pontos_visitados if p.visitado)])
+            ultima_visitada = 0
+            for parada in viagem.pontos_visitados:
+                if parada.visitado and parada.ordem > ultima_visitada:
+                    ultima_visitada = parada.ordem
             nova_ordem = ultima_visitada + 1
             for parada in viagem.pontos_visitados:
                 if parada.ordem >= nova_ordem:
@@ -1127,7 +1153,9 @@ def registrar_chegadas(user_id: str, viagem_id: str, eventos: list[dict[str, Any
     if viagem.status not in (StatusViagem.EM_ANDAMENTO, StatusViagem.FINALIZADA):
         raise ValidationError("A viagem precisa estar em andamento ou finalizada")
 
-    paradas = {parada.ponto_id: parada for parada in viagem.pontos_visitados}
+    paradas: dict[Any, ViagemPonto] = {}
+    for parada in viagem.pontos_visitados:
+        paradas[parada.ponto_id] = parada
 
     agora = datetime.now(UTC)
     aceitos: list[str] = []
@@ -1266,11 +1294,14 @@ def cancelar_viagem(user_id: str, viagem_id: str, motivo: str | None = None) -> 
 def _info_observadores(viagem: Viagem, agora: datetime) -> dict:
     """Tells the driver whether someone checked the position within the window."""
     solicitada = viagem.localizacao_solicitada_em
-    observadores = (
-        solicitada is not None
-        and (agora - solicitada).total_seconds() <= JANELA_OBSERVADOR_SEGUNDOS
-    )
-    intervalo = INTERVALO_COM_OBSERVADOR if observadores else INTERVALO_SEM_OBSERVADOR
+    observadores = False
+    if solicitada is not None:
+        idade = (agora - solicitada).total_seconds()
+        observadores = idade <= JANELA_OBSERVADOR_SEGUNDOS
+    if observadores:
+        intervalo = INTERVALO_COM_OBSERVADOR
+    else:
+        intervalo = INTERVALO_SEM_OBSERVADOR
     return {"observadores": observadores, "intervalo_sugerido_segundos": intervalo}
 
 
@@ -1427,7 +1458,10 @@ def obter_localizacao_onibus(user_id: str, viagem_id: str, sem_erro: bool = Fals
             _pedir_localizacao_ao_motorista(viagem)
 
     # The student app uses the visited stops to know which one is next.
-    pontos_visitados = [str(p.ponto_id) for p in viagem.pontos_visitados if p.visitado]
+    pontos_visitados: list[str] = []
+    for parada in viagem.pontos_visitados:
+        if parada.visitado:
+            pontos_visitados.append(str(parada.ponto_id))
 
     return {
         "latitude": float(viagem.motorista_lat) if viagem.motorista_lat is not None else None,

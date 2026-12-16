@@ -203,18 +203,17 @@ def _instituicoes_por_ponto(viagem):
     if guardado is not None:
         return guardado
 
-    ponto_ids = {
-        ponto_id
-        for confirmacao in viagem.alunos_confirmados
-        for ponto_id in (confirmacao.ponto_embarque_id, confirmacao.ponto_destino_id)
-        if ponto_id is not None
-    }
+    ponto_ids = set()
+    for confirmacao in viagem.alunos_confirmados:
+        if confirmacao.ponto_embarque_id is not None:
+            ponto_ids.add(confirmacao.ponto_embarque_id)
+        if confirmacao.ponto_destino_id is not None:
+            ponto_ids.add(confirmacao.ponto_destino_id)
+
     por_ponto = {}
     if ponto_ids:
-        por_ponto = {
-            instituicao.ponto_id: instituicao
-            for instituicao in Instituicao.query.filter(Instituicao.ponto_id.in_(ponto_ids)).all()
-        }
+        for instituicao in Instituicao.query.filter(Instituicao.ponto_id.in_(ponto_ids)).all():
+            por_ponto[instituicao.ponto_id] = instituicao
     viagem._instituicoes_por_ponto = por_ponto
     return por_ponto
 
@@ -459,7 +458,9 @@ class ViagemAgendaAlunoResponseSchema(BaseSchema):
         return "AGENDADA"
 
     def get_alunos_confirmados_count(self, obj):
-        return sum(1 for a in obj.alunos_confirmados or [] if a.confirmacao)
+        if obj.alunos_confirmados:
+            return sum(1 for a in obj.alunos_confirmados if a.confirmacao)
+        return 0
 
     def get_total_alunos(self, obj):
         pre_calculado = getattr(obj, "total_alunos_rota", None)

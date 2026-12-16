@@ -246,21 +246,16 @@ def _campos_de_endereco(dados_endereco: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _campos_de_moradia(dados: dict[str, Any]) -> dict[str, Any]:
-    return {
-        **_campos_de_endereco(dados),
-        "estado": dados["estado"].upper(),
-        "complemento": dados.get("complemento"),
-    }
-
-
 def gravar_endereco_de_moradia(aluno: Aluno, dados: dict[str, Any]) -> None:
     """Saves where the student lives, without coordinates and without creating a home point.
 
     shortcut: no geocoding, so invited students have no ponto_casa_id.
     When geocoding exists, create the Ponto here and fill aluno.ponto_casa_id.
     """
-    db.session.add(Endereco(aluno_id=aluno.id, **_campos_de_moradia(dados)))
+    campos = _campos_de_endereco(dados)
+    campos["estado"] = dados["estado"].upper()
+    campos["complemento"] = dados.get("complemento")
+    db.session.add(Endereco(aluno_id=aluno.id, **campos))
 
 
 def _atualizar_endereco_moradia(aluno: Aluno, dados: dict[str, Any]) -> None:
@@ -270,7 +265,10 @@ def _atualizar_endereco_moradia(aluno: Aluno, dados: dict[str, Any]) -> None:
         gravar_endereco_de_moradia(aluno, dados)
         return
 
-    for coluna, valor in _campos_de_moradia(dados).items():
+    campos = _campos_de_endereco(dados)
+    campos["estado"] = dados["estado"].upper()
+    campos["complemento"] = dados.get("complemento")
+    for coluna, valor in campos.items():
         setattr(existente, coluna, valor)
 
 
@@ -363,7 +361,11 @@ def _trocar_instituicao(aluno: Aluno, instituicao_id: Any) -> None:
 def _definir_instituicoes(aluno: Aluno, instituicao_ids: list[Any]) -> None:
     """The first in the list becomes the main one; the others are extras."""
     escolhidas: list[Instituicao] = []
-    for inst_id in dict.fromkeys(instituicao_ids):
+    vistos: set[Any] = set()
+    for inst_id in instituicao_ids:
+        if inst_id in vistos:
+            continue
+        vistos.add(inst_id)
         instituicao = db.session.get(Instituicao, inst_id)
         if instituicao is None or instituicao.prefeitura_id != aluno.prefeitura_id:
             raise ValidationError(
