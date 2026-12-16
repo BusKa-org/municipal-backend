@@ -65,6 +65,28 @@ Full local setup options: [`README.md`](README.md).
   scheduler wiring, auth mechanics, OSRM routing, model mixins and the pytest plugin.
   Keep only municipal-specific code here; generic fixes go to buska-core.
 
+## Comments
+
+- Only comment what is strictly needed, and write it in English.
+- Comment the *why* the code cannot show: a rationale, a trade-off, a gotcha,
+  a lock order. Never restate what the code does.
+- Keep comments short: one or two lines. Long design reasoning belongs in the
+  module docstring or in `docs/`, not spread across inline comments.
+- Keep requirement references (`RF-xx`, LGPD, RFCs) when they explain a rule.
+- No commented-out code; git history keeps it.
+- Docstrings on Flask-RESTX `Resource` methods become Swagger summaries, which
+  users see: write them in pt-BR and keep them to one line. Every other
+  docstring is in English.
+- User-facing strings (error messages, e-mails, notification texts, Swagger
+  `description=` texts) stay in pt-BR. The English rule covers comments and
+  docstrings only. Domain identifiers (`viagem`, `aluno`, ...) keep their
+  Portuguese names.
+- A known limitation gets a marker in the form
+  `# shortcut: <the limit>, <when to upgrade>`.
+- Controllers keep the two standard section comments above their
+  declarations: `# API contracts (Swagger documentation)` and
+  `# Validation schemas (Marshmallow)`.
+
 ## Where to look for more
 
 | Question | Look here |
