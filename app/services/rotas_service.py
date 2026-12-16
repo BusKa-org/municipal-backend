@@ -175,7 +175,8 @@ def list_my_rotas(user_id: str) -> list[Rota]:
 
     match user.role:
         case UserRole.ALUNO:
-            rota_ids = [i.rota_id for i in RotaAluno.query.filter_by(aluno_id=user.id).all()]
+            inscricoes = RotaAluno.query.filter_by(aluno_id=user.id).all()
+            rota_ids = [i.rota_id for i in inscricoes]
             return Rota.query.filter(Rota.id.in_(rota_ids)).all()
         case UserRole.MOTORISTA:
             return Rota.query.filter_by(motorista_padrao_id=user.id).all()
@@ -226,7 +227,8 @@ def gerenciar_inscricao_aluno(user_id: str, rota_id: str, data: dict[str, Any]) 
             return {"message": "Aluno já inscrito nesta rota"}
 
         with transactional(db.session):
-            db.session.add(RotaAluno(rota_id=rota.id, aluno_id=aluno.id))
+            nova_inscricao = RotaAluno(rota_id=rota.id, aluno_id=aluno.id)
+            db.session.add(nova_inscricao)
 
         audit_logger.log_user_action(
             action="subscribe_route",
@@ -385,9 +387,11 @@ def create_rota(gestor_id: str, data: dict[str, Any]) -> Rota:
                 db.session.add(novo_horario)
                 db.session.flush()
 
-                for dia_str in h_data.get("dias", []):
+                dias_list = h_data.get("dias", [])
+                for dia_str in dias_list:
                     if dia_str in ["SEG", "TER", "QUA", "QUI", "SEX", "SAB", "DOM"]:
-                        db.session.add(DiasOperacao(horario_rota_id=novo_horario.id, dia=dia_str))
+                        novo_dia = DiasOperacao(horario_rota_id=novo_horario.id, dia=dia_str)
+                        db.session.add(novo_dia)
 
     gerar_viagens_da_rota(rota.id)
 
@@ -486,7 +490,8 @@ def add_horario(gestor_id: str, rota_id: str, data: dict[str, Any]) -> HorarioRo
         db.session.flush()
 
         for dia_str in dias_list:
-            db.session.add(DiasOperacao(horario_rota_id=novo_horario.id, dia=DiaDaSemana(dia_str)))
+            novo_dia = DiasOperacao(horario_rota_id=novo_horario.id, dia=DiaDaSemana(dia_str))
+            db.session.add(novo_dia)
 
     gerar_viagens_da_rota(rota.id)
 
@@ -494,7 +499,8 @@ def add_horario(gestor_id: str, rota_id: str, data: dict[str, Any]) -> HorarioRo
 
 
 def get_horarios(user_id: str, rota_id: str) -> list:
-    return _get_rota_para_leitura(user_id, rota_id).grade_horarios
+    rota = _get_rota_para_leitura(user_id, rota_id)
+    return rota.grade_horarios
 
 
 def get_by_id(user_id: str, rota_id: str) -> Rota:
