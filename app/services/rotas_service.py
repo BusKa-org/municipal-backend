@@ -545,15 +545,21 @@ def update_rota(user_id: str, rota_id: str, data: dict[str, Any]) -> Rota:
     )
 
     with transactional(db.session):
-        for campo in (
-            "nome",
-            "motorista_padrao_id",
-            "veiculo_padrao_id",
-            "duracao_estimada_minutos",
-        ):
-            if campo in data:
-                setattr(rota, campo, data[campo])
-                updated_fields.append(campo)
+        if "nome" in data:
+            rota.nome = data.get("nome")
+            updated_fields.append("nome")
+
+        if "motorista_padrao_id" in data:
+            rota.motorista_padrao_id = data.get("motorista_padrao_id")
+            updated_fields.append("motorista_padrao_id")
+
+        if "veiculo_padrao_id" in data:
+            rota.veiculo_padrao_id = data.get("veiculo_padrao_id")
+            updated_fields.append("veiculo_padrao_id")
+
+        if "duracao_estimada_minutos" in data:
+            rota.duracao_estimada_minutos = data.get("duracao_estimada_minutos")
+            updated_fields.append("duracao_estimada_minutos")
 
         # As viagens futuras já foram geradas com o motorista, o ônibus e a duração antigos.
         if {"motorista_padrao_id", "veiculo_padrao_id", "duracao_estimada_minutos"} & data.keys():
