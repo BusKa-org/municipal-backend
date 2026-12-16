@@ -1,4 +1,4 @@
-"""Falhas seguidas de login por e-mail, para a trava com espera exponencial."""
+"""Consecutive login failures per e-mail, for the lockout with exponential backoff."""
 
 from buska_core.models import LoginTentativaMixin
 

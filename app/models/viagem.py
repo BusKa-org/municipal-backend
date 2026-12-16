@@ -31,9 +31,9 @@ class Viagem(db.Model):
     inicio_real = db.Column(db.DateTime(timezone=True), nullable=True)
     fim_real = db.Column(db.DateTime(timezone=True), nullable=True)
     km_real = db.Column(db.Numeric(10, 2), nullable=True)
-    # O motorista confirmou depois que a viagem foi feita, sem ter registrado pelo app.
+    # The driver confirmed after the fact that the trip happened, without recording it in the app.
     realizada_sem_app = db.Column(db.Boolean, nullable=False, server_default="false")
-    # Motivo informado por quem cancelou (motorista ou gestor). Aparece para alunos e motorista.
+    # Reason given by whoever cancelled (driver or gestor). Shown to students and the driver.
     motivo_cancelamento = db.Column(db.String(200), nullable=True)
 
     motorista_lat = db.Column(db.Numeric(10, 8), nullable=True)
@@ -43,7 +43,7 @@ class Viagem(db.Model):
     # it must change to a version 2
     aviso_24h_enviado = db.Column(db.Boolean, default=False, nullable=False)
     aviso_10min_enviado = db.Column(db.Boolean, default=False, nullable=False)
-    # Avisou o motorista que o ônibus está parado. Volta a false quando ele se mexe de novo.
+    # Driver was warned the bus is stopped. Goes back to false when it moves again.
     aviso_parada_enviado = db.Column(db.Boolean, server_default="false", nullable=False)
 
     created_at = db.Column(db.DateTime(timezone=True), server_default=db.func.now())
@@ -52,7 +52,7 @@ class Viagem(db.Model):
     )
 
     __table_args__ = (
-        # Uma viagem por horário em cada dia. Linhas com horario_rota_id nulo não colidem.
+        # One trip per schedule per day. Rows with a null horario_rota_id don't collide.
         db.UniqueConstraint("horario_rota_id", "data", name="uq_viagem_horario_data"),
     )
 
@@ -73,9 +73,7 @@ class Viagem(db.Model):
 
 
 class ViagemPonto(db.Model):
-    """
-    Controla o progresso da viagem ponto a ponto.
-    """
+    """Tracks the trip's progress stop by stop."""
 
     __tablename__ = "viagem_ponto"
 
@@ -90,9 +88,9 @@ class ViagemPonto(db.Model):
     visitado = db.Column(db.Boolean, server_default="false")
 
     chegada_estimada = db.Column(db.DateTime(timezone=True), nullable=True)
-    # Hora em que o app do motorista percebeu a chegada (hora do aparelho).
+    # When the driver's app noticed the arrival (device time).
     chegada_real = db.Column(db.DateTime(timezone=True), nullable=True)
-    # Como a chegada foi registrada: auto, manual ou conferencia.
+    # How the arrival was recorded: auto, manual or conferencia.
     origem_chegada = db.Column(db.String(20), nullable=True)
 
     aviso_aproximacao_enviado = db.Column(db.Boolean, server_default="false", nullable=False)
