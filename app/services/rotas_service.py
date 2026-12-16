@@ -671,8 +671,13 @@ def _endereco_em_texto(endereco: Any) -> str | None:
     rua = endereco.logradouro
     if rua and endereco.numero:
         rua = f"{rua}, {endereco.numero}"
-    partes = [parte for parte in (rua, endereco.bairro) if parte]
-    return " - ".join(partes) or None
+    partes = []
+    for parte in (rua, endereco.bairro):
+        if parte:
+            partes.append(parte)
+    if not partes:
+        return None
+    return " - ".join(partes)
 
 
 def get_pontos_by_rota(
@@ -724,15 +729,17 @@ def _lista_ordem_instituicoes(rota_id: Any) -> list[dict[str, Any]]:
         .order_by(RotaInstituicaoOrdem.ordem.asc())
         .all()
     )
-    return [
-        {
-            "instituicao_id": str(linha.instituicao_id),
-            "nome": linha.instituicao.nome,
-            "tipo": linha.instituicao.tipo.value,
-            "ordem": linha.ordem,
-        }
-        for linha in linhas
-    ]
+    resultado = []
+    for linha in linhas:
+        resultado.append(
+            {
+                "instituicao_id": str(linha.instituicao_id),
+                "nome": linha.instituicao.nome,
+                "tipo": linha.instituicao.tipo.value,
+                "ordem": linha.ordem,
+            }
+        )
+    return resultado
 
 
 def _exige_gestor_ou_motorista(user_id: str) -> None:
