@@ -361,7 +361,11 @@ def _trocar_instituicao(aluno: Aluno, instituicao_id: Any) -> None:
 def _definir_instituicoes(aluno: Aluno, instituicao_ids: list[Any]) -> None:
     """A primeira da lista vira a principal e as outras ficam como extras."""
     escolhidas: list[Instituicao] = []
-    for inst_id in dict.fromkeys(instituicao_ids):
+    vistos: set[Any] = set()
+    for inst_id in instituicao_ids:
+        if inst_id in vistos:
+            continue
+        vistos.add(inst_id)
         instituicao = db.session.get(Instituicao, inst_id)
         if instituicao is None or instituicao.prefeitura_id != aluno.prefeitura_id:
             raise ValidationError(
