@@ -30,11 +30,7 @@ def list_all(user_id: str) -> list[Onibus]:
 
 
 def get_by_id(user_id: str, onibus_id: str) -> Onibus:
-    """
-    Get bus by ID (with tenant check).
-
-    Raises: NotFoundError, ForbiddenError
-    """
+    """Get bus by ID (with tenant check)."""
     user = db.session.get(User, user_id)
     if not user:
         raise NotFoundError("Usuário não encontrado")
@@ -50,11 +46,7 @@ def get_by_id(user_id: str, onibus_id: str) -> Onibus:
 
 
 def create_onibus(user_id: str, data: dict[str, Any]) -> Onibus:
-    """
-    Create a new bus (gestor only).
-
-    Raises: ForbiddenError, ValidationError, ConflictError, AppError
-    """
+    """Create a new bus (gestor only)."""
     user = db.session.get(User, user_id)
 
     if not user or user.role != UserRole.GESTOR:
@@ -83,11 +75,7 @@ def create_onibus(user_id: str, data: dict[str, Any]) -> Onibus:
 
 
 def update_onibus(user_id: str, onibus_id: str, data: dict[str, Any]) -> Onibus:
-    """
-    Update bus details (gestor only).
-
-    Raises: ForbiddenError, NotFoundError, ConflictError, AppError
-    """
+    """Update bus details (gestor only)."""
     user = db.session.get(User, user_id)
 
     if not user or user.role != UserRole.GESTOR:
@@ -120,11 +108,7 @@ def update_onibus(user_id: str, onibus_id: str, data: dict[str, Any]) -> Onibus:
 
 
 def delete_onibus(user_id: str, onibus_id: str) -> None:
-    """
-    Delete a bus (gestor only).
-
-    Raises: ForbiddenError, NotFoundError, AppError
-    """
+    """Delete a bus (gestor only)."""
     user = db.session.get(User, user_id)
 
     if not user or user.role != UserRole.GESTOR:
