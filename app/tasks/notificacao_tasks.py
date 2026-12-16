@@ -12,19 +12,19 @@ from app.services.notificacao_service import NotificacaoService
 
 logger = logging.getLogger(__name__)
 
-# Antecedência dos lembretes. O aluno recebe o primeiro 10 horas antes da saída (uma viagem das 5h
-# avisa às 19h do dia anterior) e o segundo 10 minutos antes.
+# Reminder lead times. The student gets the first 10 hours before departure (a 5h trip
+# warns at 19h the day before) and the second 10 minutes before.
 ANTECEDENCIA_LEMBRETE = timedelta(hours=10)
 ANTECEDENCIA_AVISO_FINAL = timedelta(minutes=10)
 
 
 def _inicio_da_viagem(viagem: Any) -> datetime:
-    """Data e hora de saída da viagem, no fuso do servidor (o mesmo de datetime.now())."""
+    """Trip departure date and time, in the server's timezone (same as datetime.now())."""
     return datetime.combine(viagem.data, viagem.horario_rota.horario_saida)
 
 
 def _falta_em_texto(falta: timedelta) -> str:
-    """Quanto falta para a saída, em palavras: "12 minutos" ou "cerca de 10 horas"."""
+    """Time left until departure, in words: "12 minutos" or "cerca de 10 horas"."""
     minutos = max(1, round(falta.total_seconds() / 60))
     if minutos < 60:
         return f"{minutos} minutos" if minutos > 1 else "1 minuto"
@@ -33,10 +33,10 @@ def _falta_em_texto(falta: timedelta) -> str:
 
 
 def verificar_viagens_24h(agora: datetime | None = None):
-    """Job: lembra os alunos da rota 10 horas antes da saída.
+    """Job: reminds the route's students 10 hours before departure.
 
-    O nome é histórico (era 24 horas): o job e a coluna `aviso_24h_enviado` mantêm o nome para o
-    jobstore persistido continuar achando a função.
+    The name is historical (it was 24 hours): the job and the `aviso_24h_enviado` column keep it
+    so the persisted jobstore still finds the function.
     """
     app = scheduler.app
     if not app:
@@ -58,11 +58,11 @@ def verificar_viagens_24h(agora: datetime | None = None):
             if not viagem.horario_rota:
                 continue
             inicio = _inicio_da_viagem(viagem)
-            # Só avisa dentro das 10 horas que antecedem a saída. Viagem que já saiu não avisa.
+            # Only warns within the 10 hours before departure. A trip that already left gets no notice.
             if inicio <= agora or inicio > limite:
                 continue
             hora = inicio.strftime("%H:%M")
-            # Viagem criada perto da saída entra na janela de 10 horas já com pouco tempo faltando.
+            # A trip created close to departure enters the 10-hour window with little time left.
             falta_texto = _falta_em_texto(inicio - agora)
             inscricoes = RotaAluno.query.filter_by(rota_id=viagem.horario_rota.rota_id).all()
 
@@ -88,8 +88,8 @@ def verificar_viagens_24h(agora: datetime | None = None):
 
 
 def verificar_viagens_10min(agora: datetime | None = None):
-    """Job: 10 minutos antes da saída, avisa o motorista (com a lista de universidades) e os
-    alunos que confirmaram presença."""
+    """Job: 10 minutes before departure, warns the driver (with the list of universities) and
+    the students who confirmed presence."""
     app = scheduler.app
     if not app:
         logger.error("Erro fatal: Instância do Flask (app) não encontrada no Scheduler.")
@@ -108,7 +108,7 @@ def verificar_viagens_10min(agora: datetime | None = None):
             if not viagem.horario_rota:
                 continue
             falta = _inicio_da_viagem(viagem) - agora
-            # O job roda de 10 em 10 minutos: a viagem entra na janela uma vez, e a flag evita repetir.
+            # The job runs every 10 minutes: the trip enters the window once, and the flag avoids repeats.
             if falta <= timedelta(0) or falta > ANTECEDENCIA_AVISO_FINAL:
                 continue
             confirmados = AlunosConfirmados.query.filter_by(
@@ -124,8 +124,8 @@ def verificar_viagens_10min(agora: datetime | None = None):
 
             lista_univ = ", ".join(universidades) if universidades else "Nenhum aluno confirmado"
 
-            # Viagem sem motorista atribuído: sem este teste a gravação falha e o job inteiro
-            # desfaz o aviso dos alunos.
+            # Trip with no driver assigned: without this check the write fails and the whole job
+            # undoes the students' notices.
             if viagem.motorista_id is not None:
                 NotificacaoService._criar_notificacao_interna(
                     usuario_id=viagem.motorista_id,
@@ -147,7 +147,7 @@ def verificar_viagens_10min(agora: datetime | None = None):
 
             viagem.aviso_10min_enviado = True
 
-            # Grava por viagem: uma falha não desfaz o aviso das outras (o push só sai no commit).
+            # Commit per trip: one failure doesn't undo the others' notices (push only goes out on commit).
             try:
                 db.session.commit()
             except Exception as e:

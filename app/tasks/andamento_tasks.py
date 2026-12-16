@@ -1,4 +1,4 @@
-"""Vigia as viagens em andamento: avisa o motorista parado e encerra a que passou do teto."""
+"""Watches running trips: warns the stopped driver and ends the one past the limit."""
 
 import logging
 from datetime import UTC, datetime, timedelta
@@ -16,14 +16,14 @@ logger = logging.getLogger(__name__)
 
 TETO_DA_VIAGEM = timedelta(hours=5)
 TEMPO_PARADO = timedelta(minutes=15)
-# O GPS oscila alguns metros com o ônibus parado: dentro desse raio conta como parado.
+# GPS drifts a few meters with the bus stopped: inside this radius it counts as stopped.
 RAIO_PARADO_METROS = 100
-# Com menos pontos que isso na janela o app mandou pouco sinal, e não dá para dizer que parou.
+# With fewer points than this in the window the app sent too little signal to say it stopped.
 MINIMO_DE_PONTOS = 2
 
 
 def _sem_movimento(viagem: Viagem, agora: datetime) -> bool:
-    """Verdadeiro se, nos últimos 15 minutos, o ônibus não saiu do lugar ou não mandou sinal."""
+    """True if, in the last 15 minutes, the bus didn't move or sent no signal."""
     desde = agora - TEMPO_PARADO
     if viagem.inicio_real is None or viagem.inicio_real > desde:
         return False
@@ -73,7 +73,7 @@ def _encerrar_pelo_teto(viagem: Viagem) -> None:
 
 
 def vigiar_viagens_em_andamento(agora: datetime | None = None) -> dict[str, int]:
-    """Encerra viagem com mais de 5 horas e avisa, uma vez, o motorista sem movimento há 15 minutos."""
+    """Ends trips running over 5 hours and warns, once, a driver with no movement for 15 minutes."""
     app = scheduler.app
     if not app:
         logger.error("Erro fatal: Instância do Flask (app) não encontrada no Scheduler.")
