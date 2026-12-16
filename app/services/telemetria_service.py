@@ -1,8 +1,8 @@
-"""Telemetria de uso do app: recebe lotes de eventos, limpa o que não pode ficar e grava.
+"""App usage telemetry: receives event batches, cleans what can't be kept and saves them.
 
-O que entra é só nome do evento e números ou textos curtos (tela, tempo, resultado). Nunca texto
-digitado, nome, e-mail, CPF ou coordenada: o app não manda isso e o serviço descarta chaves e
-valores fora do formato. Os eventos ficam enquanto durar a análise da demonstração.
+Only event names and numbers or short texts get in (screen, time, result). Never typed
+text, name, e-mail, CPF or coordinates: the app doesn't send them and the service drops keys
+and values outside the format. Events are kept while the demo analysis lasts.
 """
 
 import json
@@ -24,7 +24,7 @@ MAX_TEXTO = 120
 MAX_BYTES_DE_PROPS = 2000
 PADRAO_NOME = re.compile(r"^[a-z0-9_.:\-/]{1,80}$")
 PADRAO_CHAVE = re.compile(r"^[a-z0-9_]{1,40}$")
-# O relógio do aparelho pode estar errado: fora desta janela vale a hora de chegada.
+# The device clock may be wrong: outside this window the arrival time is used.
 JANELA_PASSADO = timedelta(days=1)
 JANELA_FUTURO = timedelta(minutes=5)
 
@@ -39,7 +39,7 @@ def _texto(valor: Any, limite: int) -> str | None:
 
 
 def _limpar_props(props: Any) -> dict[str, Any] | None:
-    """Só chave simples e valor escalar. Aninhado, lista e excesso são descartados."""
+    """Only simple keys and scalar values. Nested, lists and excess are dropped."""
     if not isinstance(props, dict):
         return None
     limpo: dict[str, Any] = {}
@@ -72,7 +72,7 @@ def _hora_do_evento(epoch_ms: Any, agora: datetime) -> datetime:
 
 
 def registrar_lote(user_id: str, contexto: dict[str, Any], eventos: list[Any]) -> dict[str, int]:
-    """Grava os eventos válidos do lote. Devolve quantos foram aceitos e descartados."""
+    """Saves the valid events of the batch. Returns how many were accepted and dropped."""
     if len(eventos) > MAX_EVENTOS_POR_LOTE:
         raise ValidationError(f"O lote aceita no máximo {MAX_EVENTOS_POR_LOTE} eventos")
 

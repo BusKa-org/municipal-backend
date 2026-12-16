@@ -63,7 +63,7 @@ def create_instituicao(gestor_id: str, data: dict[str, Any]) -> Instituicao:
 
 
 PALAVRAS_MAXIMAS_BUSCA = 6
-# word_similarity de 0 a 1: abaixo disso o resultado parecido demais só atrapalha.
+# word_similarity from 0 to 1: below this, a "similar" result only gets in the way.
 LIMIAR_PARECIDO = 0.5
 
 
@@ -77,12 +77,12 @@ def _escapar_like(palavra: str) -> str:
 
 
 def buscar(user_id: str, termo: str, limite: int) -> list[Instituicao]:
-    """Busca instituições da prefeitura do usuário por nome ou sigla.
+    """Searches the user's prefeitura institutions by name or acronym.
 
-    Sem diferenciar acento nem maiúscula; todas as palavras digitadas precisam aparecer, em qualquer
-    ordem. A ordem do resultado: sigla igual ao texto, nome começando pelo texto, nome com uma palavra
-    começando pela primeira digitada, o resto; empate pelo nome mais curto e depois alfabético. Sem
-    resultado, tenta achar nomes parecidos (erro de digitação). Texto vazio devolve em ordem alfabética.
+    Ignores accents and case; every typed word must appear, in any order. Result order: acronym
+    equal to the text, name starting with the text, name with a word starting with the first
+    typed word, the rest; ties by shorter name, then alphabetical. With no result, looks for
+    similar names (typos). Empty text returns alphabetical order.
     """
     user = db.session.get(User, user_id)
     if not user:
@@ -91,8 +91,8 @@ def buscar(user_id: str, termo: str, limite: int) -> list[Instituicao]:
     palavras = _sem_acento(termo).split()[:PALAVRAS_MAXIMAS_BUSCA]
     da_prefeitura = Instituicao.prefeitura_id == user.prefeitura_id
     if user.role == UserRole.ALUNO:
-        # Aluno só vê instituição com parada: as do catálogo (MEC/INEP) sem ponto não são atendidas
-        # por rota nenhuma. O gestor vê o catálogo inteiro para cadastrar paradas novas.
+        # Students only see institutions with a stop: catalog ones (MEC/INEP) without a point aren't
+        # served by any route. The gestor sees the whole catalog to register new stops.
         da_prefeitura = and_(da_prefeitura, Instituicao.ponto_id.isnot(None))
     nome_n = func.unaccent(func.lower(Instituicao.nome))
     sigla_n = func.unaccent(func.lower(func.coalesce(Instituicao.sigla, "")))
@@ -121,7 +121,7 @@ def buscar(user_id: str, termo: str, limite: int) -> list[Instituicao]:
     if achadas or len(completo) < 3:
         return achadas
 
-    # Cada palavra precisa ser parecida com algo no nome: "universidde federal" acha, "universidade xyz" não.
+    # Each word must resemble part of the name: "universidde federal" matches, "universidade xyz" doesn't.
     parecidas = Instituicao.query.filter(da_prefeitura)
     for palavra in palavras:
         parecidas = parecidas.filter(func.word_similarity(palavra, alvo) >= LIMIAR_PARECIDO)
@@ -142,9 +142,9 @@ def list_all(gestor_id: str) -> list[Instituicao]:
 
 
 def list_all_public(filters: dict[str, Any]) -> list[Instituicao]:
-    """Instituições com parada (público, cadastro avulso do aluno).
+    """Institutions with a stop (public, for standalone student sign-up).
 
-    Só as que têm ponto: as do catálogo sem parada não são atendidas por rota nenhuma.
+    Only those with a point: catalog ones without a stop aren't served by any route.
     """
     query = Instituicao.query.join(Prefeitura).filter(Instituicao.ponto_id.isnot(None))
 

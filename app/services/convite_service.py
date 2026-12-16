@@ -1,4 +1,4 @@
-"""Convites de cadastro de aluno: o gestor pré-cadastra, o aluno conclui pelo link e PIN."""
+"""Student sign-up invites: the gestor pre-registers, the student finishes with the link and PIN."""
 
 import hmac
 import os
@@ -38,8 +38,8 @@ from app.utils.email_template import LOGO_INLINE, montar_email_html
 
 LIMITE_LOTE = 500
 
-# Versão dos documentos publicados em /termos-de-uso e /politica-de-privacidade. O aceite grava
-# esta versão no convite. Troque junto com o Anexo I (histórico) dos documentos.
+# Version of the documents at /termos-de-uso and /politica-de-privacidade. Accepting records
+# this version on the invite. Change it together with the documents' Anexo I (history).
 TERMOS_DE_USO_VERSAO = "1.3"
 TERMOS_DE_USO_TEXTO = (
     "Ao continuar, você declara que leu e concorda com os Termos de Serviço e com a Política de "
@@ -61,16 +61,16 @@ ENDERECO_CAMPOS = {
 
 @cache
 def _settings_base() -> Settings:
-    # Uma leitura só do ambiente: Settings() loga avisos de config a cada instância.
+    # Read the environment once: Settings() logs config warnings on every instance.
     return Settings()
 
 
 def convite_settings() -> Settings:
-    """FRONTEND_URL, segredo do PIN e modo dev seguem o app.config e o ambiente, como antes."""
+    """FRONTEND_URL, the PIN secret and dev mode follow app.config and the environment, as before."""
     settings = copy(_settings_base())
     settings.FRONTEND_URL = current_app.config.get("FRONTEND_URL") or ""
     settings.DEBUG = os.getenv("FLASK_ENV", "development") == "development"
-    # Sem INVITE_PIN_SECRET o HMAC do PIN segue com JWT_SECRET_KEY: convites abertos valem.
+    # Without INVITE_PIN_SECRET the PIN HMAC keeps using JWT_SECRET_KEY: open invites stay valid.
     settings.INVITE_PIN_SECRET = (
         os.getenv("INVITE_PIN_SECRET") or current_app.config["JWT_SECRET_KEY"]
     )
@@ -91,7 +91,7 @@ def _texto(item: dict[str, Any], campo: str) -> str | None:
 
 
 def _ids_validos(modelo, itens: list[dict[str, Any]], campo: str, prefeitura_id) -> set[str]:
-    """Ids citados no lote que existem na prefeitura, numa query só por tipo."""
+    """Ids from the batch that exist in the prefeitura, one query per type."""
     candidatos = []
     for item in itens:
         valor = item.get(campo)
@@ -172,7 +172,7 @@ def _linha(posicao: int, email: str, resultado: str, motivo: str = "", convite_i
 
 
 def criar_convites(gestor_id: str, itens: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Grava convites PENDENTES em lote. Uma linha com problema não impede as outras."""
+    """Saves PENDING invites in batch. A bad row doesn't block the others."""
     gestor = get_gestor_or_403(gestor_id, "Apenas gestores podem convidar alunos")
     if len(itens) == 0:
         raise ValidationError("Envie ao menos um convite")
@@ -183,7 +183,7 @@ def criar_convites(gestor_id: str, itens: list[dict[str, Any]]) -> list[dict[str
     gestor_uuid = gestor.id
     _expirar_vencidos(prefeitura_id)
 
-    # Consultas em bloco: o custo em queries não cresce com o tamanho do lote.
+    # Bulk queries: the query count doesn't grow with the batch size.
     emails = [item["email"].strip().lower() for item in itens if isinstance(item.get("email"), str)]
     emails_com_conta = {
         linha[0] for linha in db.session.query(User.email).filter(User.email.in_(emails)).all()
@@ -194,7 +194,7 @@ def criar_convites(gestor_id: str, itens: list[dict[str, Any]]) -> list[dict[str
         Convite.status.in_([PENDENTE, ENVIADO, EXPIRADO]),
     )
     por_email: dict[str, Convite] = {existente.email: existente for existente in consulta.all()}
-    # As rotas extras entram na mesma conferência da principal, numa query só.
+    # Extra routes go into the same check as the main one, in a single query.
     rotas_citadas = list(itens)
     for item in itens:
         if isinstance(item.get("rotas_extras_ids"), list):
@@ -252,7 +252,7 @@ def criar_convites(gestor_id: str, itens: list[dict[str, Any]]) -> list[dict[str
             gravados[email] = convite
             resultados.append(_linha(posicao, email, resultado))
 
-        # O id do convite novo só existe depois do flush.
+        # The new invite's id only exists after the flush.
         db.session.flush()
         for linha in resultados:
             if linha["resultado"] in ("CRIADO", "RENOVADO"):
@@ -280,7 +280,7 @@ def listar_convites(gestor_id: str, status: str | None = None) -> list[Convite]:
 
 
 def _convite_da_prefeitura(gestor, convite_id: str) -> Convite:
-    # Travado como no aceite do core: reenviar/cancelar não sobrescrevem um aceite simultâneo.
+    # Locked as in core's accept: resend/cancel never overwrite a concurrent accept.
     convite = db.session.get(
         Convite,
         validate_uuid(convite_id, "Convite"),
@@ -293,11 +293,11 @@ def _convite_da_prefeitura(gestor, convite_id: str) -> Convite:
 
 
 def reenviar_convite(gestor_id: str, convite_id: str) -> Convite:
-    """Volta o convite para a fila. O job gera link e PIN novos, e os antigos deixam de valer."""
+    """Puts the invite back in the queue. The job makes a new link and PIN; the old ones stop working."""
     gestor = get_gestor_or_403(gestor_id, "Apenas gestores podem reenviar convites")
     convite = _convite_da_prefeitura(gestor, convite_id)
     if User.query.filter_by(email=convite.email).first():
-        # O aluno já se cadastrou por fora: um link novo nunca poderia ser aceito.
+        # The student already signed up another way: a new link could never be accepted.
         db.session.rollback()
         raise ConflictError("E-mail já possui conta", field="email")
     with transactional(db.session):
@@ -330,16 +330,16 @@ def cancelar_convite(gestor_id: str, convite_id: str) -> None:
 
 
 def _hash_pin_app(settings: Settings, convite: Convite, pin: str) -> str:
-    # Amarrado ao token_hash: um reenvio troca o token e invalida também o PIN antigo no app.
+    # Tied to token_hash: a resend changes the token and also invalidates the old PIN in the app.
     return invites.hash_pin(settings.INVITE_PIN_SECRET, convite.token_hash, pin)
 
 
 def _convite_por_codigo(email: str, pin: str, settings: Settings) -> Convite:
-    """Pelo app: o convite enviado deste e-mail, travado como no core, com o PIN conferido.
+    """From the app: the invite sent to this e-mail, locked as in core, with the PIN checked.
 
-    E-mail sem convite, PIN errado e convite bloqueado dão o mesmo erro, para não revelar quem
-    foi convidado.
-    O mesmo e-mail pode ter convite aberto em mais de uma prefeitura: vale o do PIN certo.
+    No invite for the e-mail, a wrong PIN and a locked invite give the same error, so it doesn't
+    reveal who was invited.
+    The same e-mail can have open invites in several prefeituras: the one with the right PIN wins.
     """
     candidatos = (
         Convite.query.filter(
@@ -348,7 +348,7 @@ def _convite_por_codigo(email: str, pin: str, settings: Settings) -> Convite:
             Convite.expira_em > datetime.now(UTC),
             Convite.pin_hash_app.isnot(None),
         )
-        .order_by(Convite.id)  # ordem fixa das travas: requisições paralelas não se travam
+        .order_by(Convite.id)  # fixed lock order: parallel requests don't deadlock each other
         .with_for_update()
         .populate_existing()
         .all()
@@ -364,8 +364,8 @@ def _convite_por_codigo(email: str, pin: str, settings: Settings) -> Convite:
         if hmac.compare_digest(convite.pin_hash_app, _hash_pin_app(settings, convite, pin)):
             return convite
 
-    # A trava das linhas serializa as tentativas. Cada erro conferiu todos os convites, então
-    # conta para cada um o total de PINs testados: o limite vale por e-mail, não por convite.
+    # Row locks serialize the attempts. Each error checked every invite, so each one counts the
+    # total PINs tried: the limit is per e-mail, not per invite.
     with transactional(db.session):
         for convite in abertos:
             convite.pin_tentativas_app += len(abertos)
@@ -373,18 +373,18 @@ def _convite_por_codigo(email: str, pin: str, settings: Settings) -> Convite:
 
 
 def validar_pin(token: str, pin: str) -> dict[str, Any]:
-    """Só depois do PIN correto devolve os dados do convite e os termos de uso."""
+    """Returns the invite data and the terms of use only after the correct PIN."""
     convite = invites.verify_pin(db.session, Convite, token, pin, convite_settings())
     resposta = _dados_do_convite(convite)
-    db.session.rollback()  # só leitura: solta a trava FOR UPDATE do verify_pin
+    db.session.rollback()  # read only: releases verify_pin's FOR UPDATE lock
     return resposta
 
 
 def validar_codigo(email: str, pin: str) -> dict[str, Any]:
-    """Pelo app: e-mail e PIN do convite no lugar do link."""
+    """From the app: the invite's e-mail and PIN instead of the link."""
     convite = _convite_por_codigo(email, pin, convite_settings())
     resposta = _dados_do_convite(convite)
-    db.session.rollback()  # só leitura: solta a trava FOR UPDATE
+    db.session.rollback()  # read only: releases the FOR UPDATE lock
     return resposta
 
 
@@ -407,8 +407,8 @@ def _dados_do_convite(convite: Convite) -> dict[str, Any]:
 
 
 def _instituicoes_com_parada(convite: Convite) -> list[Instituicao]:
-    """As que o aluno pode escolher: com parada nas rotas do convite (sem rota, as da prefeitura
-    com parada). Sem ponto o aluno não consegue confirmar presença."""
+    """The ones the student can pick: with a stop on the invite's routes (no route: the
+    prefeitura's with a stop). Without a stop the student can't confirm presence."""
     consulta = Instituicao.query.filter(
         Instituicao.prefeitura_id == convite.prefeitura_id, Instituicao.ponto_id.isnot(None)
     )
@@ -421,7 +421,7 @@ def _instituicoes_com_parada(convite: Convite) -> list[Instituicao]:
 
 
 def _instituicoes_escolhidas(convite: Convite, ids: list[str] | None) -> list[Instituicao]:
-    """As marcadas no cadastro, na ordem e sem repetir. Vazia se o app não mandou nenhuma."""
+    """The ones picked at sign-up, in order, no repeats. Empty if the app sent none."""
     if not ids:
         return []
     validas = {str(i.id): i for i in _instituicoes_com_parada(convite)}
@@ -438,7 +438,7 @@ def _instituicoes_escolhidas(convite: Convite, ids: list[str] | None) -> list[In
 
 
 def _criar_aluno(convite: Convite, dados: dict[str, Any]) -> tuple[Aluno, str]:
-    """on_accept do core: roda na transação do aceite, com o convite travado."""
+    """core's on_accept: runs in the accept transaction, with the invite locked."""
     if dados.get("aceite_termos") is not True:
         raise ValidationError("É preciso aceitar os termos de uso")
     senha = validate_password(dados["senha"])
@@ -497,7 +497,7 @@ def _criar_aluno(convite: Convite, dados: dict[str, Any]) -> tuple[Aluno, str]:
 
 
 def aceitar_convite(token: str, dados: dict[str, Any]) -> Aluno:
-    """Cria o Aluno a partir do convite. Maior de idade entra ACTIVE, menor aguarda o responsável."""
+    """Creates the Aluno from the invite. Adults become ACTIVE, minors wait for the guardian."""
     aluno, convite_id = invites.accept(
         db.session,
         Convite,
@@ -510,7 +510,7 @@ def aceitar_convite(token: str, dados: dict[str, Any]) -> Aluno:
 
 
 def aceitar_codigo(email: str, dados: dict[str, Any]) -> Aluno:
-    """Pelo app: cria o Aluno com e-mail e PIN. Faz o que o accept do core faz, sem o token."""
+    """From the app: creates the Aluno with e-mail and PIN. Same as core's accept, without the token."""
     convite = _convite_por_codigo(email, dados["pin"], convite_settings())
     with transactional(db.session):
         aluno, convite_id = _criar_aluno(convite, dados)
@@ -534,10 +534,10 @@ def _depois_do_aceite(aluno: Aluno, convite_id: str) -> Aluno:
 
 
 def _montar_email(settings: Settings, convite: Convite, link: str, pin: str) -> invites.InviteEmail:
-    """Assunto, texto simples e HTML do convite. Grava também o PIN do app, que só existe aqui.
+    """Subject, plain text and HTML of the invite. Also saves the app PIN, which only exists here.
 
-    shortcut: em desenvolvimento sem e-mail o core não chama o render, então o convite só vale
-    pelo link; o certo é o core expor um gancho na emissão do PIN.
+    shortcut: in development without e-mail, core doesn't call render, so the invite only works
+    through the link; the fix is for core to expose a hook when the PIN is issued.
     """
     convite.pin_hash_app = _hash_pin_app(settings, convite, pin)
     convite.pin_tentativas_app = 0
@@ -602,7 +602,7 @@ def _montar_email(settings: Settings, convite: Convite, link: str, pin: str) -> 
 
 
 def processar_envios() -> int:
-    """Envia os convites PENDENTES (job_convites). Devolve quantos saíram da fila."""
+    """Sends the PENDING invites (job_convites). Returns how many left the queue."""
     settings = convite_settings()
     return invites.send_pending(
         db.session, Convite, render=partial(_montar_email, settings), settings=settings

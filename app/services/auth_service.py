@@ -1,5 +1,5 @@
-"""Login, recuperação e troca de senha. A mecânica vem do buska_core.auth; aqui ficam as regras
-do município (conta desativada, consentimento do responsável) e os e-mails do BusKá."""
+"""Login, password recovery and change. The mechanics come from buska_core.auth; this module
+holds the municipal rules (disabled account, guardian consent) and the BusKá e-mails."""
 
 import logging
 from datetime import UTC, datetime, timedelta
@@ -31,7 +31,7 @@ from app.utils.email_template import LOGO_INLINE, montar_email_html
 
 logger = logging.getLogger(__name__)
 
-# Termos do produto e da região que o buska-core não conhece.
+# Product and region terms buska-core doesn't know.
 AUTH_SETTINGS = AuthSettings(
     common_passwords=DEFAULT_COMMON_PASSWORDS
     | {
@@ -57,7 +57,7 @@ def _exigir_conta_ativa(user: User) -> None:
 
 
 def _exigir_consentimento_do_responsavel(user: User) -> None:
-    """Aluno menor só entra depois que o responsável legal confirma pelo e-mail."""
+    """A minor student can only log in after the legal guardian confirms by e-mail."""
     if (
         isinstance(user, Aluno)
         and user.status == UserStatus.PENDING_SIGNUP
@@ -71,7 +71,7 @@ def _exigir_consentimento_do_responsavel(user: User) -> None:
 
 
 def login_user(data: dict[str, Any]) -> dict[str, Any]:
-    """Confere e-mail e senha e devolve o token. Toda falha de credencial responde igual (401)."""
+    """Checks e-mail and password and returns the token. Any credential failure gets the same 401."""
     resultado = login(
         db.session,
         email=data.get("email"),
@@ -96,12 +96,13 @@ def login_user(data: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-# Cada pedido apaga o link anterior: sem intervalo, quem sabe o e-mail derruba o link da vítima sem parar.
+# Each request deletes the previous link: with no interval, anyone who knows the e-mail
+# could keep killing the victim's link.
 INTERVALO_ENTRE_LINKS = timedelta(minutes=1)
 
 
 def _user_sem_link_recente(email: str) -> User | None:
-    """Ignora o pedido (em silêncio) se já saiu um link para essa conta há menos de um minuto."""
+    """Silently ignores the request if a link went out for this account less than a minute ago."""
     user = _user_por_email(email)
     if user is None:
         return None
@@ -118,7 +119,7 @@ def _user_sem_link_recente(email: str) -> User | None:
 
 
 def request_password_reset(email_raw: str, base_url: str) -> None:
-    """Manda o link de recuperação se o e-mail existe. Para e-mail desconhecido não diz nada."""
+    """Sends the recovery link if the e-mail exists. Says nothing for an unknown e-mail."""
     _pedir_link(
         db.session,
         email=email_raw.strip(),
@@ -155,7 +156,7 @@ def _enviar_link_de_recuperacao(user: User, link: str, expires_at: datetime) -> 
 
 
 def reset_password(token: str, new_password: str) -> None:
-    """Redefine a senha com o token do e-mail. O token vale uma vez só; zera a trava de login."""
+    """Resets the password with the e-mail token. The token works once; clears the login lockout."""
     _redefinir(
         db.session,
         token=token,
@@ -170,11 +171,11 @@ def reset_password(token: str, new_password: str) -> None:
 def alterar_senha(
     user_id: str, senha_atual: str, nova_senha: str, confirmacao: str
 ) -> dict[str, Any]:
-    """Troca a senha de quem já está logado.
+    """Changes the password of a logged-in user.
 
-    Pede a senha atual, trava depois de 5 erros seguidos, aplica as regras de senha nova, derruba
-    as outras sessões, apaga links de recuperação pendentes e avisa o dono por notificação e
-    e-mail. Devolve um token novo, para o aparelho que trocou a senha continuar logado.
+    Asks for the current password, locks after 5 errors in a row, applies the new-password rules,
+    logs out the other sessions, deletes pending recovery links and warns the owner by notification
+    and e-mail. Returns a new token so the device that changed the password stays logged in.
     """
     user = db.session.get(User, user_id)
     if not user:
@@ -197,7 +198,7 @@ def alterar_senha(
 
 
 def _avisar_troca_de_senha(user: User, quando: datetime) -> None:
-    """Quem não trocou a senha precisa saber na hora. Falha aqui não desfaz a troca."""
+    """The owner must know about a password change right away. A failure here doesn't undo it."""
     try:
         with transactional(db.session):
             NotificacaoService._criar_notificacao_interna(
@@ -206,7 +207,7 @@ def _avisar_troca_de_senha(user: User, quando: datetime) -> None:
                 mensagem="A senha da sua conta foi alterada. Se não foi você, recupere sua conta agora.",
             )
     except Exception:
-        # Sem a notificação o e-mail de segurança ainda precisa sair.
+        # Even without the notification, the security e-mail must still go out.
         logger.exception("Não foi possível criar a notificação de senha alterada para %s", user.id)
     _avisar_troca_de_senha_por_email(user, quando)
 

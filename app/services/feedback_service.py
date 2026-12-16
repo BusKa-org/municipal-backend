@@ -1,4 +1,4 @@
-"""Feedback (relatos dos beta-testers) service."""
+"""Feedback service (reports from beta testers)."""
 
 import base64
 from typing import Any
@@ -13,7 +13,7 @@ from app.models.user import User
 
 
 def create_feedback(user_id: str, payload: dict[str, Any], user_agent: str | None) -> Feedback:
-    """Grava o relato. Usuário e prefeitura vêm do token, nunca do corpo."""
+    """Saves the report. User and prefeitura come from the token, never from the body."""
     user = db.session.get(User, user_id)
     if not user:
         raise NotFoundError("Usuário não encontrado.")
@@ -40,7 +40,7 @@ def create_feedback(user_id: str, payload: dict[str, Any], user_agent: str | Non
 
 
 def _decodificar_captura(captura: str | None) -> bytes | None:
-    """O schema já conferiu que é base64 de um JPEG de até 400 KB."""
+    """The schema already checked it is base64 of a JPEG up to 400 KB."""
     if not captura:
         return None
     return base64.b64decode(captura)

@@ -1,6 +1,6 @@
-"""CEP service - consulta de endereço na ViaCEP.
+"""CEP service: address lookup on ViaCEP.
 
-Endpoint público (o aluno usa antes de ter conta), por isso tem limite por IP.
+Public endpoint (students use it before having an account), so it is rate limited per IP.
 """
 
 import logging
@@ -19,9 +19,9 @@ _TIMEOUT_SECONDS = 5
 _LIMITE_POR_MINUTO = 30
 _JANELA_SEGUNDOS = 60
 
-# shortcut: limite e cache vivem na memória de cada processo (com N workers o limite
-# real é N vezes maior e o cache não é compartilhado). Trocar por Redis ou tabela no
-# Postgres quando houver mais de um worker em produção ou abuso real.
+# shortcut: rate limit and cache live in each process's memory (with N workers the real
+# limit is N times higher and the cache isn't shared). Move to Redis or a Postgres table
+# when production runs more than one worker or there is real abuse.
 _acessos_por_ip: dict[str, list[float]] = {}
 _cache_por_cep: dict[str, dict[str, str]] = {}
 _CACHE_MAX = 500
@@ -52,13 +52,13 @@ def _checar_limite(ip: str) -> None:
 
 
 def consultar_cep(cep: str, ip: str) -> dict[str, str]:
-    """Devolve {cep, logradouro, bairro, cidade, estado} do CEP informado.
+    """Returns {cep, logradouro, bairro, cidade, estado} for the given CEP.
 
     Raises:
-        ValidationError: formato do CEP inválido.
-        RateLimitError (429): IP passou do limite por minuto.
-        NotFoundError (404): ViaCEP não conhece o CEP.
-        AppError (503): ViaCEP fora do ar, com erro ou lenta demais.
+        ValidationError: invalid CEP format.
+        RateLimitError (429): IP went over the per-minute limit.
+        NotFoundError (404): ViaCEP doesn't know the CEP.
+        AppError (503): ViaCEP is down, failing or too slow.
     """
     digitos = _normalizar_cep(cep)
     _checar_limite(ip)
@@ -81,7 +81,7 @@ def consultar_cep(cep: str, ip: str) -> dict[str, str]:
     if not isinstance(data, dict):
         raise AppError("Serviço de CEP indisponível", 503, "CEP_UNAVAILABLE")
 
-    # ViaCEP responde 200 com {"erro": true} (ou "true") quando o CEP não existe.
+    # ViaCEP answers 200 with {"erro": true} (or "true") when the CEP doesn't exist.
     if str(data.get("erro", "")).lower() == "true":
         raise NotFoundError("CEP não encontrado")
 

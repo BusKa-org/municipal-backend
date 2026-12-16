@@ -49,11 +49,11 @@ def list_all_rotas(
     uf: str | None = None,
     incluir_outras: bool = False,
 ) -> list[Rota]:
-    """Rotas visíveis ao usuário, em páginas e em ordem alfabética.
+    """Routes visible to the user, paginated and in alphabetical order.
 
-    Gestor e motorista veem só as da própria prefeitura. O aluno vê as da própria prefeitura e,
-    com `incluir_outras`, as de prefeituras ativas que aceitam alunos de fora. `q` busca no nome
-    da rota e no nome do município; `uf` filtra pelo estado do município.
+    Gestor and driver see only their own prefeitura's. The student sees their own prefeitura's
+    and, with `incluir_outras`, those of active prefeituras that accept outside students. `q`
+    searches the route and municipality names; `uf` filters by the municipality's state.
     """
     validate_uuid(user_id, "User ID")
     user = User.query.get(user_id)
@@ -79,7 +79,7 @@ def list_all_rotas(
         query = query.filter(Prefeitura.estado == uf.upper())
 
     logger.debug(f"User {user_id} listing routes (incluir_outras={incluir_outras})")
-    # As rotas da própria prefeitura vêm primeiro; dentro de cada grupo, ordem alfabética.
+    # The user's own prefeitura routes come first; alphabetical within each group.
     da_propria_prefeitura_primeiro = case((Rota.prefeitura_id == user.prefeitura_id, 0), else_=1)
     return (
         query.options(joinedload(Rota.prefeitura))
@@ -91,16 +91,16 @@ def list_all_rotas(
 
 
 def _rota_aberta_a_alunos_de_fora(rota: Rota) -> bool:
-    """A prefeitura dona da rota está ativa e aceita alunos de outras prefeituras."""
+    """The route's owner prefeitura is active and accepts students from other prefeituras."""
     prefeitura = db.session.get(Prefeitura, rota.prefeitura_id)
     return bool(prefeitura and prefeitura.ativo and prefeitura.aceita_alunos_de_fora)
 
 
 def _get_rota_para_leitura(user_id: str, rota_id: str) -> Rota:
-    """Rota para leitura (detalhe, pontos, horários).
+    """Route for reading (detail, stops, schedules).
 
-    Gestor e motorista: só da própria prefeitura. Aluno: da própria prefeitura, de uma rota em
-    que já está inscrito ou de uma prefeitura que aceita alunos de fora. Nunca vale para escrita.
+    Gestor and driver: own prefeitura only. Student: own prefeitura, a route they're already
+    subscribed to, or a prefeitura that accepts outside students. Never valid for writes.
     """
     user = User.query.get(user_id)
     if not user:
@@ -120,7 +120,7 @@ def _get_rota_para_leitura(user_id: str, rota_id: str) -> Rota:
 
 
 def get_abertura_municipal(user_id: str) -> dict[str, Any]:
-    """(Gestor) Se a prefeitura aceita alunos de outras prefeituras."""
+    """(Gestor) Whether the prefeitura accepts students from other prefeituras."""
     user = User.query.get(user_id)
     if not user or user.role != UserRole.GESTOR:
         raise ForbiddenError("Permissão negada")
@@ -129,9 +129,9 @@ def get_abertura_municipal(user_id: str) -> dict[str, Any]:
 
 
 def set_abertura_municipal(user_id: str, aceita: bool) -> dict[str, Any]:
-    """(Gestor) Liga ou desliga a entrada de alunos de outras prefeituras.
+    """(Gestor) Turns entry of students from other prefeituras on or off.
 
-    Desligar só impede novas inscrições: quem já está inscrito continua na rota.
+    Turning it off only blocks new subscriptions: those already subscribed stay on the route.
     """
     user = User.query.get(user_id)
     if not user or user.role != UserRole.GESTOR:
@@ -151,7 +151,7 @@ def set_abertura_municipal(user_id: str, aceita: bool) -> dict[str, Any]:
 
 
 def _get_rota_do_tenant(user_id: str, rota_id: str) -> Rota:
-    """Resolve a rota garantindo que ela é da prefeitura de quem pediu."""
+    """Resolves the route, making sure it belongs to the caller's prefeitura."""
     user = User.query.get(user_id)
     if not user:
         raise NotFoundError("Usuário não encontrado")
@@ -167,7 +167,7 @@ def _get_rota_do_tenant(user_id: str, rota_id: str) -> Rota:
 
 
 def list_my_rotas(user_id: str) -> list[Rota]:
-    """Rotas ligadas ao usuário: inscrições do aluno, rotas do motorista ou da prefeitura."""
+    """Routes linked to the user: student subscriptions, driver routes, or the prefeitura's."""
     validate_uuid(user_id, "User ID")
     user = User.query.get(user_id)
     if not user:
@@ -186,7 +186,7 @@ def list_my_rotas(user_id: str) -> list[Rota]:
 
 
 def gerenciar_inscricao_aluno(user_id: str, rota_id: str, data: dict[str, Any]) -> dict[str, Any]:
-    """Inscreve ou desinscreve o aluno na rota (`acao`: 'inscrever' ou 'desinscrever')."""
+    """Subscribes or unsubscribes the student on the route (`acao`: 'inscrever' or 'desinscrever')."""
     validate_uuid(user_id, "User ID")
     validate_uuid(rota_id, "Rota ID")
 
@@ -200,8 +200,8 @@ def gerenciar_inscricao_aluno(user_id: str, rota_id: str, data: dict[str, Any]) 
         raise NotFoundError("Rota não encontrada")
 
     acao = data.get("acao")
-    # A própria prefeitura sempre vale. Outra só se aceita alunos de fora, e só para entrar:
-    # sair da rota continua possível mesmo depois de a prefeitura fechar a entrada.
+    # The student's own prefeitura always works. Another only if it accepts outside students, and
+    # only for joining: leaving stays possible even after the prefeitura closes entry.
     de_fora_permitido = acao == "inscrever" and _rota_aberta_a_alunos_de_fora(rota)
     de_fora_saindo = (
         acao == "desinscrever"
@@ -254,7 +254,7 @@ def gerenciar_inscricao_aluno(user_id: str, rota_id: str, data: dict[str, Any]) 
 
 
 def _inscricao_do_aluno(user_id: str, rota_id: str) -> RotaAluno:
-    """Inscrição do aluno na rota. Quem não é aluno inscrito recebe 403."""
+    """The student's subscription on the route. Anyone who isn't a subscribed student gets 403."""
     user = db.session.get(User, validate_uuid(user_id, "User ID"))
     if not user or user.role != UserRole.ALUNO:
         raise ForbiddenError("Apenas alunos podem usar este recurso")
@@ -285,7 +285,7 @@ def get_meu_ponto_embarque(user_id: str, rota_id: str) -> dict[str, Any]:
 
 
 def set_meu_ponto_embarque(user_id: str, rota_id: str, data: dict[str, Any]) -> dict[str, Any]:
-    """O aluno escolhe, entre os pontos da rota, onde costuma embarcar e onde costuma descer."""
+    """The student picks, among the route's stops, where they usually board and get off."""
     inscricao = _inscricao_do_aluno(user_id, rota_id)
     if data.get("ponto_embarque_id") is None and data.get("ponto_desembarque_id") is None:
         raise ValidationError(
@@ -310,7 +310,7 @@ def set_meu_ponto_embarque(user_id: str, rota_id: str, data: dict[str, Any]) -> 
 
 
 def esquecer_meu_ponto_embarque(user_id: str, rota_id: str) -> dict[str, Any]:
-    """Limpa as duas escolhas lembradas: o app volta a perguntar a cada confirmação."""
+    """Clears both remembered choices: the app asks again on every confirmation."""
     inscricao = _inscricao_do_aluno(user_id, rota_id)
     with transactional(db.session):
         inscricao.ponto_embarque_padrao_id = None
@@ -319,7 +319,7 @@ def esquecer_meu_ponto_embarque(user_id: str, rota_id: str) -> dict[str, Any]:
 
 
 def create_rota(gestor_id: str, data: dict[str, Any]) -> Rota:
-    """Cria a rota, com pontos e horários opcionais, e gera as viagens dela."""
+    """Creates the route, with optional stops and schedules, and generates its trips."""
     user = db.session.get(User, gestor_id)
     if not user or user.role not in (UserRole.GESTOR, UserRole.MOTORISTA):
         raise ForbiddenError("Permissão negada")
@@ -329,7 +329,7 @@ def create_rota(gestor_id: str, data: dict[str, Any]) -> Rota:
         raise ValidationError("Nome da rota é obrigatório")
 
     with transactional(db.session):
-        # Motorista que cria a rota vira o motorista padrão dela.
+        # A driver who creates the route becomes its default driver.
         motorista_id = data.get("motorista_padrao_id")
         if not motorista_id and user.role == UserRole.MOTORISTA:
             motorista_id = user.id
@@ -403,7 +403,7 @@ def _exigir_ponto_da_prefeitura(ponto_id: Any, prefeitura_id: Any) -> None:
 
 
 def add_ponto(gestor_id: str, rota_id: str, data: dict[str, Any]) -> None:
-    """Substitui os pontos da rota pelos enviados (existentes por id ou novos por coordenada)."""
+    """Replaces the route's stops with the ones sent (existing by id or new by coordinates)."""
     user = User.query.get(gestor_id)
 
     if not user or user.role not in (UserRole.GESTOR, UserRole.MOTORISTA):
@@ -460,7 +460,7 @@ def add_ponto(gestor_id: str, rota_id: str, data: dict[str, Any]) -> None:
 
 
 def add_horario(gestor_id: str, rota_id: str, data: dict[str, Any]) -> HorarioRota:
-    """Adiciona um horário à rota e gera as viagens dele."""
+    """Adds a schedule to the route and generates its trips."""
     user = User.query.get(gestor_id)
     if not user or user.role != UserRole.GESTOR:
         raise ForbiddenError("Apenas gestores gerenciam horários")
@@ -502,7 +502,7 @@ def get_by_id(user_id: str, rota_id: str) -> Rota:
 
 
 def update_rota(user_id: str, rota_id: str, data: dict[str, Any]) -> Rota:
-    """Atualiza nome, motorista, ônibus ou duração da rota e repassa às viagens agendadas."""
+    """Updates the route's name, driver, bus or duration and passes it on to scheduled trips."""
     validate_uuid(user_id, "User ID")
     validate_uuid(rota_id, "Rota ID")
 
@@ -549,7 +549,7 @@ def update_rota(user_id: str, rota_id: str, data: dict[str, Any]) -> Rota:
                 setattr(rota, campo, data[campo])
                 updated_fields.append(campo)
 
-        # As viagens futuras já foram geradas com o motorista, o ônibus e a duração antigos.
+        # Future trips were already generated with the old driver, bus and duration.
         if {"motorista_padrao_id", "veiculo_padrao_id", "duracao_estimada_minutos"} & data.keys():
             viagens_futuras = (
                 db.session.query(Viagem)
@@ -571,11 +571,11 @@ def update_rota(user_id: str, rota_id: str, data: dict[str, Any]) -> Rota:
                 veiculo_id = (
                     rota.veiculo_padrao_id if "veiculo_padrao_id" in data else viagem.veiculo_id
                 )
-                # Viagem antiga gerada sem ônibus recebe o da rota em vez de travar a troca.
+                # An old trip generated without a bus gets the route's instead of blocking the change.
                 novos.append((viagem, motorista_id, veiculo_id or rota.veiculo_padrao_id))
-            # Trava antes de alterar viagem: a mesma ordem de quem inicia viagem.
+            # Lock before changing trips: the same order as starting a trip.
             travar_onibus_e_motoristas([n[2] for n in novos], [n[1] for n in novos])
-            # Só a duração mudou: motorista e ônibus seguem os mesmos, basta não sobrepor.
+            # Only the duration changed: driver and bus are the same, they just must not overlap.
             exigir = (
                 exigir_alocacao_possivel
                 if {"motorista_padrao_id", "veiculo_padrao_id"} & data.keys()
@@ -592,7 +592,7 @@ def update_rota(user_id: str, rota_id: str, data: dict[str, Any]) -> Rota:
                     viagem.id,
                 )
 
-    # Rota sem ônibus não gerou viagens; ao ganhar um, gera as que faltam.
+    # A route without a bus generated no trips; once it gets one, create the missing ones.
     if data.get("veiculo_padrao_id"):
         gerar_viagens_da_rota(rota.id)
 
@@ -609,7 +609,7 @@ def update_rota(user_id: str, rota_id: str, data: dict[str, Any]) -> Rota:
 
 
 def delete_rota(user_id: str, rota_id: str) -> None:
-    """Apaga a rota (só gestor da mesma prefeitura)."""
+    """Deletes the route (gestor of the same prefeitura only)."""
     validate_uuid(user_id, "User ID")
     validate_uuid(rota_id, "Rota ID")
 
@@ -653,7 +653,7 @@ def delete_rota(user_id: str, rota_id: str) -> None:
 
 
 def _endereco_em_texto(endereco: Any) -> str | None:
-    """Rua, número e bairro em uma linha, para o aluno reconhecer o ponto. Sem dados, None."""
+    """Street, number and district on one line, so the student recognizes the stop. None without data."""
     if endereco is None:
         return None
     rua = endereco.logradouro
@@ -666,7 +666,7 @@ def _endereco_em_texto(endereco: Any) -> str | None:
 def get_pontos_by_rota(
     user_id: str, rota_id: str, sentido: str | None = None
 ) -> list[dict[str, Any]]:
-    """Pontos da rota em ordem. Com `sentido` (IDA ou VOLTA), só os que valem naquele sentido."""
+    """Route stops in order. With `sentido` (IDA or VOLTA), only those valid in that direction."""
     _get_rota_para_leitura(user_id, rota_id)
 
     rota_pontos = (
@@ -730,7 +730,7 @@ def _exige_gestor_ou_motorista(user_id: str) -> None:
 
 
 def get_ordem_instituicoes(user_id: str, rota_id: str) -> list[dict[str, Any]]:
-    """Ordem salva das instituições da rota (só o que já foi salvo)."""
+    """Saved order of the route's institutions (only what was saved)."""
     rota = _get_rota_do_tenant(user_id, rota_id)
     _exige_gestor_ou_motorista(user_id)
     return _lista_ordem_instituicoes(rota.id)
@@ -739,7 +739,7 @@ def get_ordem_instituicoes(user_id: str, rota_id: str) -> list[dict[str, Any]]:
 def set_ordem_instituicoes(
     user_id: str, rota_id: str, instituicao_ids: list[Any]
 ) -> list[dict[str, Any]]:
-    """Substitui a ordem inteira das instituições da rota (0..n-1)."""
+    """Replaces the whole institution order of the route (0..n-1)."""
     rota = _get_rota_do_tenant(user_id, rota_id)
     _exige_gestor_ou_motorista(user_id)
 
