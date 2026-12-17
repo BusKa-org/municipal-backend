@@ -7,7 +7,7 @@ logger = logging.getLogger(__name__)
 
 
 def job_convites():
-    """Job de 1 minuto que envia os e-mails dos convites PENDENTES."""
+    """1-minute job that sends the e-mails of PENDING invites."""
     app = scheduler.app
     if not app:
         logger.error("Erro fatal: Instância do Flask (app) não encontrada no Scheduler.")

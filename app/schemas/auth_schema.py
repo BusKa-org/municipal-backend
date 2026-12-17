@@ -4,8 +4,8 @@ from buska_core.schemas import BaseSchema
 from marshmallow import ValidationError, fields, validate, validates_schema
 
 
-# Senhas com strip ("strip": True) como antes do buska-core: os hashes já gravados são da senha
-# sem espaços nas pontas, e o login precisa continuar batendo com eles.
+# Passwords are stripped, as before buska-core: stored hashes are of the password without
+# surrounding spaces, and login must keep matching them.
 class LoginRequestSchema(BaseSchema):
     email = fields.Email(required=True)
     password = fields.String(

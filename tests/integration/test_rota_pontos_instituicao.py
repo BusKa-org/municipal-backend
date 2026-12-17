@@ -1,4 +1,4 @@
-"""GET /v1/rotas/{id}/pontos devolve a instituição de ensino de cada ponto."""
+"""GET /v1/rotas/{id}/pontos returns each stop's school institution."""
 
 import pytest
 

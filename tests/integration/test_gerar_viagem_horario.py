@@ -1,4 +1,4 @@
-"""Rota com mais de uma saída no dia: a viagem manual escolhe o horário por `horario_rota_id`."""
+"""Route with more than one departure a day: the manual trip picks the schedule by `horario_rota_id`."""
 
 from datetime import date, time, timedelta
 

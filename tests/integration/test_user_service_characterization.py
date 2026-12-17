@@ -91,9 +91,9 @@ def test_get_all_users_usuario_inexistente_404(_db):
 
 
 def test_get_all_users_uuid_malformado_400_e_nao_500(_db):
-    # Contraste com os outros serviços: aqui `_get_user_or_404` chama
-    # `validate_uuid` antes de tocar o banco, então id torto vira 400 em vez
-    # do 500 genérico que esse tipo de entrada provoca nos demais serviços.
+    # Contrast with the other services: here `_get_user_or_404` calls `validate_uuid`
+    # before touching the database, so a malformed id becomes 400 instead of the generic
+    # 500 this kind of input causes elsewhere.
     with pytest.raises(ValidationError):
         get_all_users("nao-e-uuid")
 
@@ -102,8 +102,8 @@ def test_get_all_users_uuid_malformado_400_e_nao_500(_db):
 
 
 def test_get_user_by_id_sem_chamador_pula_a_autorizacao(_db, aluno):
-    # `current_user_id=None` é o modo "uso interno": devolve qualquer usuário
-    # sem checar nada.
+    # `current_user_id=None` is "internal use" mode: returns any user without checking
+    # anything.
     assert get_user_by_id(str(aluno.user.id)).id == aluno.user.id
 
 
@@ -187,14 +187,12 @@ def test_update_user_inexistente_404(_db):
 
 
 def test_update_user_nao_tem_gate_de_autorizacao(_db, aluno, other_aluno):
-    """
-    CARACTERIZAÇÃO DE FALHA CONHECIDA (não corrigida aqui).
+    """KNOWN BUG CHARACTERIZATION (not fixed here).
 
-    A função recebe o `user_id` alvo e não compara com nenhum chamador. Não há
-    parâmetro de quem está pedindo, então qualquer rota que a exponha com um
-    id vindo do corpo permite editar nome, e-mail e **senha** de outra conta.
-    Hoje o controller passa o id do JWT, o que esconde a lacuna atrás da
-    borda.
+    The function takes the target `user_id` and compares it with no caller. There's no
+    parameter for who is asking, so any route exposing it with an id from the body lets
+    someone edit another account's name, e-mail and **password**. Today the controller
+    passes the JWT id, which hides the gap behind the edge.
     """
     update_user(str(other_aluno.user.id), {"password": "InvadidaAgora123!"})
 
@@ -230,8 +228,8 @@ def test_create_aluno_email_duplicado_409(_db, gestor, aluno):
 
 
 def test_create_aluno_cpf_duplicado_409(_db, gestor):
-    # Quando o registro existente foi criado pelo próprio `user_service`, o
-    # CPF está gravado só com dígitos e a checagem encontra a duplicata.
+    # When the existing record was created by `user_service` itself, the CPF is stored
+    # as digits only and the check finds the duplicate.
     create_aluno_account(str(gestor.user.id), _payload_aluno())
 
     with pytest.raises(ConflictError) as exc:
@@ -243,18 +241,16 @@ def test_create_aluno_cpf_duplicado_409(_db, gestor):
 
 
 def test_create_aluno_nao_detecta_cpf_duplicado_gravado_com_pontuacao(_db, gestor, aluno):
-    """
-    CARACTERIZAÇÃO DE FALHA CONHECIDA (não corrigida aqui).
+    """KNOWN BUG CHARACTERIZATION (not fixed here).
 
-    Os dois caminhos de cadastro gravam o CPF em formatos diferentes.
-    `aluno_service.auto_cadastro` faz `cpf=data.get("cpf")` e guarda o valor
-    cru, com pontos e traço. `user_service` faz `cpf=cpf_clean` e guarda só os
-    dígitos. Os dois comparam contra `cpf_clean`.
+    The two sign-up paths store the CPF in different formats.
+    `aluno_service.auto_cadastro` does `cpf=data.get("cpf")` and keeps the raw value, with
+    dots and dash. `user_service` does `cpf=cpf_clean` and keeps digits only. Both compare
+    against `cpf_clean`.
 
-    Resultado: um aluno que se cadastrou sozinho com "847.615.309-01" não é
-    encontrado pela busca de "84761530901", e o gestor cria uma **segunda
-    conta com o mesmo CPF**. O `aluno` do fixture reproduz o formato do
-    auto-cadastro.
+    Result: a student who signed up alone with "847.615.309-01" isn't found by a search
+    for "84761530901", and the gestor creates a **second account with the same CPF**. The
+    fixture's `aluno` reproduces the self-sign-up format.
     """
     cpf_formatado = aluno.user.cpf
     assert "." in cpf_formatado, "o fixture precisa guardar o CPF formatado"
@@ -284,13 +280,11 @@ def test_create_aluno_telefone_vazio_vira_none(_db, gestor):
 
 
 def test_create_aluno_checa_email_e_cpf_globalmente(_db, gestor, other_aluno):
-    """
-    CARACTERIZAÇÃO DE DIVERGÊNCIA (não corrigida aqui).
+    """DIVERGENCE CHARACTERIZATION (not fixed here).
 
-    A busca por e-mail e CPF não filtra por prefeitura. O gestor recebe 409 ao
-    cadastrar alguém que já existe em **outra** prefeitura, o que vaza a
-    existência do registro alheio, mesmo problema que a busca por placa de
-    ônibus tem.
+    The e-mail and CPF lookup doesn't filter by prefeitura. The gestor gets 409 when
+    registering someone who exists in **another** prefeitura, which leaks the other
+    record's existence, the same problem the bus plate lookup has.
     """
     with pytest.raises(ConflictError):
         create_aluno_account(str(gestor.user.id), _payload_aluno(email=other_aluno.user.email))
@@ -336,13 +330,11 @@ def test_create_motorista_email_duplicado_409(_db, gestor, aluno):
 
 
 def test_create_motorista_cnh_e_unica_entre_prefeituras(_db, gestor, other_motorista):
-    """
-    CARACTERIZAÇÃO DE DIVERGÊNCIA (não corrigida aqui).
+    """DIVERGENCE CHARACTERIZATION (not fixed here).
 
-    A busca de CNH não filtra por prefeitura. Pode ser proposital, porque CNH
-    é única no país, mas o efeito é o mesmo que a busca por placa de ônibus
-    tem: o 409 revela que a CNH
-    existe em outra prefeitura. Registrado como pergunta em aberto.
+    The CNH lookup doesn't filter by prefeitura. That may be intended, since a CNH is
+    unique nationwide, but the effect is the same as the bus plate lookup: the 409 reveals
+    the CNH exists in another prefeitura. Logged as an open question.
     """
     with pytest.raises(ConflictError) as exc:
         create_motorista(
@@ -365,7 +357,7 @@ def test_change_password_troca_a_senha(_db, aluno):
 
 
 def test_change_password_sem_confirmacao_como_vem_do_schema(_db, aluno):
-    """O schema manda confirm_password=None quando o campo não vem; ele é opcional."""
+    """The schema sends confirm_password=None when the field is missing; it's optional."""
     change_password(
         str(aluno.user.id),
         {"current_password": SENHA, "new_password": "NovaSenha123!", "confirm_password": None},
@@ -405,14 +397,13 @@ def test_change_password_nova_senha_fraca_400(_db, aluno):
 
 
 def test_change_password_compara_antes_de_conferir_a_senha_atual(_db, aluno):
-    """
-    CARACTERIZAÇÃO DE DIVERGÊNCIA (não corrigida aqui).
+    """DIVERGENCE CHARACTERIZATION (not fixed here).
 
-    A checagem "nova igual à atual" roda **antes** da verificação da senha
-    atual. Mandando o mesmo valor nos dois campos, quem não conhece a senha
-    recebe 400 "deve ser diferente" em vez de 401. A resposta confirma apenas
-    que os dois campos eram iguais, não que o valor estava certo, então não é
-    oráculo de senha. Fica registrado porque a ordem parece acidental.
+    The "new equals current" check runs **before** the current password is verified.
+    Sending the same value in both fields, someone who doesn't know the password gets 400
+    "deve ser diferente" instead of 401. The answer only confirms both fields were equal,
+    not that the value was right, so it isn't a password oracle. Logged because the
+    order looks accidental.
     """
     with pytest.raises(ValidationError) as exc:
         change_password(
@@ -483,15 +474,15 @@ def test_update_profile_motorista_mantendo_a_propria_cnh_passa(_db, motorista):
 
 
 def test_update_profile_cnh_e_ignorada_para_aluno(_db, aluno):
-    # O ramo da CNH só roda para MOTORISTA, então o campo é descartado em
-    # silêncio em vez de virar erro.
+    # The CNH branch only runs for MOTORISTA, so the field is silently dropped instead
+    # of becoming an error.
     update_profile(str(aluno.user.id), {"cnh": "12345678900"})
 
     assert not hasattr(_db.session.get(User, aluno.user.id), "cnh")
 
 
 def test_update_profile_receber_notificacoes_aceita_valor_truthy(_db, aluno):
-    # `bool(data[...])` converte qualquer coisa, então "não" vira True.
+    # `bool(data[...])` converts anything, so "não" becomes True.
     resultado = update_profile(str(aluno.user.id), {"receber_notificacoes": "nao"})
 
     assert resultado.receber_notificacoes is True
@@ -521,7 +512,7 @@ def test_delete_motorista_inexistente_404(_db, gestor):
 
 
 def test_delete_motorista_alvo_que_nao_e_motorista_404(_db, gestor, aluno):
-    # Papel errado recebe 404 em vez de 400, escondendo a existência do id.
+    # A wrong role gets 404 instead of 400, hiding whether the id exists.
     with pytest.raises(NotFoundError) as exc:
         delete_motorista(str(gestor.user.id), str(aluno.user.id))
 
@@ -563,11 +554,11 @@ def test_delete_motorista_com_viagem_vinculada_400(_db, gestor, motorista, horar
 def test_delete_motorista_erro_generico_nao_vira_mensagem_de_viagem_vinculada(
     _db, gestor, motorista, monkeypatch
 ):
-    """Corrigido: só o `ConflictError` do `transactional()`, que vem de
-    `IntegrityError`, recebe o rótulo de viagem vinculada. Uma queda de conexão
-    sobe crua. Era o mesmo defeito do `:127` do `pontos_service`.
+    """Fixed: only `transactional()`'s `ConflictError`, which comes from an
+    `IntegrityError`, gets the linked-trip label. A dropped connection propagates raw. It
+    was the same bug as `pontos_service`'s `:127`.
 
-    O caso legítimo segue fixado em `test_delete_motorista_com_viagem_vinculada_400`.
+    The legitimate case stays pinned in `test_delete_motorista_com_viagem_vinculada_400`.
     """
 
     def falha_generica():
@@ -590,8 +581,8 @@ def test_update_fcm_token_grava(_db, aluno):
 
 
 def test_update_fcm_token_sem_o_campo_apaga_o_token(_db, aluno):
-    # `data.get("fcm_token")` devolve None, então um payload vazio desliga o
-    # push em vez de ser rejeitado.
+    # `data.get("fcm_token")` returns None, so an empty payload turns push off instead of
+    # being rejected.
     aluno.user.fcm_token = "token-antigo"
     _db.session.commit()
 
@@ -606,18 +597,18 @@ def test_update_fcm_token_usuario_inexistente_404(_db):
         update_fcm_token(str(uuid.uuid4()), {"fcm_token": "x"})
 
 
-# ─── helper morto ───────────────────────────────────────────────────────────
-# `_require_active` foi removido. Estava definido e nunca era chamado,
-# dentro ou fora do módulo. Os três testes que o fixavam saíram junto.
+# ─── dead helper ─────────────────────────────────────────────────────────────
+# `_require_active` was removed. It was defined and never called, inside or outside
+# the module. The three tests pinning it went with it.
 
 
 def test_motorista_do_fixture_tem_cnh(_db, motorista):
-    # Guarda de sanidade: vários testes acima dependem de `motorista.user.cnh`.
+    # Sanity guard: several tests above rely on `motorista.user.cnh`.
     assert isinstance(motorista.user, Motorista)
     assert motorista.user.cnh
 
 
-# ─── vazamento de str(e) nos blocos genéricos ───────────────────────────────
+# ─── str(e) leaking in the generic blocks ────────────────────────────────────
 
 
 @pytest.mark.parametrize(
@@ -631,10 +622,10 @@ def test_motorista_do_fixture_tem_cnh(_db, motorista):
     ],
 )
 def test_erro_no_commit_nao_vaza_texto_do_driver(_db, gestor, aluno, monkeypatch, nome_do_caso):
-    """Corrigido: as cinco funções embrulhavam a exceção num `AppError`
-    500 interpolando `str(e)`, entregando SQL e nome de coluna ao cliente. Agora
-    a exceção sobe intacta e o handler genérico responde 500 "Erro interno do
-    servidor"."""
+    """Fixed: the five functions wrapped the exception in an `AppError` 500 interpolating
+    `str(e)`, handing SQL and column names to the client. Now the exception propagates
+    intact and the generic handler answers 500 "Erro interno do servidor".
+    """
     chamadas = {
         "update_user": lambda: update_user(str(aluno.user.id), {"nome": "Novo"}),
         "create_aluno_account": lambda: create_aluno_account(str(gestor.user.id), _payload_aluno()),
@@ -660,17 +651,15 @@ def test_erro_no_commit_nao_vaza_texto_do_driver(_db, gestor, aluno, monkeypatch
 def test_erro_de_dominio_no_commit_passa_sem_ser_embrulhado(
     _db, gestor, aluno, monkeypatch, nome_do_caso
 ):
-    """
-    CARACTERIZAÇÃO DE CÓDIGO MORTO (não removido aqui).
+    """DEAD CODE CHARACTERIZATION (not removed here).
 
-    As três funções têm um `except (ValidationError, ConflictError, ...)` que
-    repassa o erro antes do `except Exception`. Na prática ele nunca dispara:
-    o `try` só envolve o `commit`, e todas as validações rodam **antes** dele.
-    Só um commit que levantasse erro de domínio alcançaria o ramo, o que não
-    acontece.
+    The three functions have an `except (ValidationError, ConflictError, ...)` that
+    re-raises before the `except Exception`. In practice it never fires: the `try` only
+    wraps the `commit`, and all validations run **before** it. Only a commit raising a
+    domain error would reach the branch, which doesn't happen.
 
-    Este teste força o cenário para provar que a cláusula funciona, e para
-    registrar que ela é defensiva sem ter o que defender.
+    This test forces the scenario to prove the clause works, and to record that it is
+    defensive with nothing to defend.
     """
     chamadas = {
         "update_user": lambda: update_user(str(aluno.user.id), {"nome": "Novo"}),

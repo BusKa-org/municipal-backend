@@ -60,7 +60,7 @@ def validate_optional_cpf(value: str | None, field_name: str = "CPF") -> str | N
 
 
 def validate_cpf(value: str, field_name: str = "CPF") -> str:
-    """buska_core.validation.validate_cpf, com o erro no formato do Marshmallow."""
+    """buska_core.validation.validate_cpf, with the error in Marshmallow's format."""
     if not value:
         raise MarshmallowValidationError(f"{field_name} não pode ser vazio")
     try:

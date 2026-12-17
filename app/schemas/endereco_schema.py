@@ -1,11 +1,11 @@
-"""Endereço de moradia do aluno (sem coordenadas). Os de ponto vêm do buska_core.schemas."""
+"""Student home address (no coordinates). Stop addresses come from buska_core.schemas."""
 
 from buska_core.schemas import BaseSchema
 from marshmallow import fields, validate
 
 
 class EnderecoMoradiaInputSchema(BaseSchema):
-    """Endereço de moradia informado no aceite do convite, sem coordenadas."""
+    """Home address given when accepting the invite, without coordinates."""
 
     logradouro = fields.String(required=True, validate=validate.Length(min=1, max=150))
     numero = fields.String(required=True, validate=validate.Length(min=1, max=20))

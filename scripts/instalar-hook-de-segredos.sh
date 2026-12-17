@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Instala os hooks pre-commit e pre-push que barram segredo (ver hook-segredos.sh).
-# Vale para o clone e para todos os worktrees dele. Rode uma vez por clone.
+# Installs the pre-commit and pre-push hooks that block secrets (see hook-segredos.sh).
+# Applies to the clone and all its worktrees. Run once per clone.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 HOOKS="$(git rev-parse --git-common-dir)/hooks"

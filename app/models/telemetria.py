@@ -1,4 +1,4 @@
-"""Evento de uso do app (tela aberta, ação, erro, tempo de chamada), sem dado pessoal no conteúdo."""
+"""App usage event (screen opened, action, error, call time), with no personal data in it."""
 
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 
@@ -13,7 +13,7 @@ class EventoTelemetria(db.Model):
     )
 
     id = db.Column(db.BigInteger, primary_key=True, autoincrement=True)
-    # Some se o usuário for apagado, e o evento deixa de apontar para alguém.
+    # If the user is deleted, the event stays but no longer points to anyone.
     usuario_id = db.Column(UUID(as_uuid=True), db.ForeignKey("usuario.id", ondelete="SET NULL"))
     papel = db.Column(db.String(12))
     sessao_id = db.Column(db.String(40), nullable=False)

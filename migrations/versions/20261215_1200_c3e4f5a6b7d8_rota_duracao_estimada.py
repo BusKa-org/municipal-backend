@@ -1,4 +1,4 @@
-"""rota: duração estimada da viagem (motorista e ônibus ocupados durante ela)
+"""rota: estimated trip duration (driver and bus are busy during it)
 
 Revision ID: c3e4f5a6b7d8
 Revises: b2d3f4a5c6e7

@@ -1,4 +1,4 @@
-"""Viagem agendada que passa 24 horas da saída sem começar vira cancelada (não realizada)."""
+"""A scheduled trip 24 hours past departure without starting becomes cancelled (not done)."""
 
 from datetime import date, datetime, time, timedelta
 from unittest.mock import patch
@@ -27,7 +27,7 @@ def _rodar(app, _db, agora):
     with app.app_context(), patch("app.tasks.expiracao_tasks.scheduler") as agendador:
         agendador.app = app
         total = cancelar_viagens_nao_realizadas(agora=agora)
-    # A tarefa usa a própria sessão: solta o cache da sessão do teste para reler do banco.
+    # The task uses its own session: expire the test session's cache to reread from the database.
     _db.session.expire_all()
     return total
 

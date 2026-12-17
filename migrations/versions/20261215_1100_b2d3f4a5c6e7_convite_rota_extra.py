@@ -1,4 +1,4 @@
-"""convite: rotas além da principal (o aluno é inscrito em todas ao aceitar)
+"""convite: routes besides the main one (the student joins all of them on accept)
 
 Revision ID: b2d3f4a5c6e7
 Revises: a1c2e3f4b5d6

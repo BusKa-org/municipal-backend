@@ -20,7 +20,7 @@ logger = logging.getLogger(__name__)
 
 
 def _inbox() -> NotificationService:
-    # db.session() é a Session real: o push_after_commit não funciona no proxy scoped_session.
+    # db.session() is the real Session: push_after_commit doesn't work on the scoped_session proxy.
     return NotificationService(db.session(), Notificacao, current_app.extensions["push_sender"])
 
 
@@ -28,13 +28,13 @@ class NotificacaoService:
 
     @staticmethod
     def _criar_notificacao_interna(usuario_id: str, titulo: str, mensagem: str) -> Notificacao:
-        """Grava o aviso na sessão (quem chama faz o commit); o push sai só depois do commit."""
+        """Adds the notice to the session (the caller commits); the push goes out only after commit."""
         usuario = db.session.get(User, usuario_id)
         return _inbox().create(usuario_id, titulo, mensagem, getattr(usuario, "fcm_token", None))
 
     @staticmethod
     def enviar_push_so_dados(usuario: User, dados: dict[str, str], collapse_key: str) -> None:
-        """Push FCM silencioso (sem `notification`), alta prioridade. Nunca levanta."""
+        """Silent FCM push (no `notification`), high priority. Never raises."""
         _inbox().push_data(usuario.fcm_token, dados, collapse_key)
 
     @staticmethod
@@ -61,15 +61,15 @@ class NotificacaoService:
 
         titulo = dados.get("titulo")
         mensagem = dados.get("mensagem")
-        # Motorista só avisa a própria viagem: rota_id não pode ampliar o público.
+        # A driver only notifies their own trip: rota_id can't widen the audience.
         rota_id = dados.get("rota_id") if user.role == UserRole.GESTOR else None
         viagem_id = dados.get("viagem_id")
 
         if not titulo or not mensagem:
             raise ValidationError("Título e mensagem são obrigatórios.")
 
-        # A rota ou a viagem alvo precisa ser da prefeitura de quem avisa. O público é quem está
-        # inscrito nela, mesmo que o aluno seja de outra prefeitura (quando o gestor permite).
+        # The target route or trip must belong to the sender's prefeitura. The audience is whoever is
+        # subscribed to it, even students from another prefeitura (when the gestor allows it).
         if rota_id:
             rota = db.session.get(Rota, rota_id)
             if rota is None or rota.prefeitura_id != user.prefeitura_id:
@@ -114,16 +114,16 @@ class NotificacaoService:
     def listar_notificacoes(
         user_id: str, limit: int = 30, offset: int = 0, estado: str = "todas"
     ) -> list[Notificacao]:
-        """Lista avisos do usuário logado, os mais novos primeiro, em páginas.
+        """Lists the logged-in user's notices, newest first, paginated.
 
-        `estado`: "todas", "nao_lidas" ou "lidas".
+        `estado`: "todas", "nao_lidas" or "lidas".
         """
         lida = {"nao_lidas": False, "lidas": True}.get(estado)
         return _inbox().list(user_id, limit, offset, read=lida)
 
     @staticmethod
     def contar_nao_lidas(user_id: str) -> int:
-        """Quantos avisos o usuário ainda não leu (para o selo, sem baixar a lista)."""
+        """How many notices the user hasn't read yet (for the badge, without fetching the list)."""
         return _inbox().unread_count(user_id)
 
     @staticmethod
@@ -143,11 +143,11 @@ class NotificacaoService:
 
     @staticmethod
     def notificar_alunos_viagem_iniciada(viagem_id: str) -> None:
-        """Avisa a partida: quem confirmou acompanha o trajeto, os demais alunos da rota são
-        convidados a confirmar a presença."""
-        # Savepoint, não commit: quem chama (`controlar_viagem`) faz o commit, e uma falha
-        # aqui desfaz só os avisos, nunca o início da viagem.
-        # Flush fora do try: o begin_nested faria esse flush e engoliria um erro da viagem.
+        """Announces departure: students who confirmed follow the trip, the route's other students
+        are invited to confirm presence."""
+        # Savepoint, not commit: the caller (`controlar_viagem`) commits, and a failure here
+        # undoes only the notices, never the trip start.
+        # Flush outside the try: begin_nested would do this flush and swallow a trip error.
         db.session.flush()
         try:
             with db.session.begin_nested():
@@ -185,5 +185,5 @@ class NotificacaoService:
                             ),
                         )
         except Exception as e:
-            # Só o tipo: a mensagem do erro pode trazer dados do aluno.
+            # Type only: the error message may carry student data.
             logger.error("Falha ao notificar início da viagem %s: %s", viagem_id, type(e).__name__)

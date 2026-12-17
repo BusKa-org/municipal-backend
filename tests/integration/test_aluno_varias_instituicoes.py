@@ -1,4 +1,4 @@
-"""PUT /alunos/me com `instituicao_ids`: várias instituições por aluno."""
+"""PUT /alunos/me with `instituicao_ids`: several institutions per student."""
 
 import pytest
 

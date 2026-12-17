@@ -51,7 +51,7 @@ class InstituicaoBuscaQuerySchema(BaseSchema):
 
 
 class InstituicaoBuscaItemSchema(BaseSchema):
-    """Só o que a lista de escolha precisa; não carrega ponto nem endereço."""
+    """Only what the picker list needs; no point or address."""
 
     id = fields.String()
     nome = fields.String()

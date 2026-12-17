@@ -1,4 +1,4 @@
-"""remove a localizacao colaborativa da demo (viagem_relato)
+"""remove the demo's shared location (viagem_relato)
 
 Revision ID: e9f0a1b2c3d4
 Revises: d8e9f0a1b2c3

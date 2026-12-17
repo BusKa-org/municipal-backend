@@ -1,4 +1,4 @@
-"""Achados da revisão: papel na lista de motoristas e motorista ou ônibus de outra prefeitura."""
+"""Review findings: role on the driver list, and a driver or bus from another prefeitura."""
 
 from app.models.rota import Rota
 from tests.factories.onibus_factory import OnibusFactory
@@ -53,7 +53,7 @@ def test_create_rota_recusa_onibus_de_outra_prefeitura(gestor, other_prefeitura,
 
 
 def test_create_rota_aceita_motorista_e_onibus_da_propria_prefeitura(gestor, motorista, onibus):
-    """Controle: a guarda nova não pode derrubar o caminho legítimo."""
+    """Control: the new guard must not break the legitimate path."""
     resposta = gestor.client.post(
         "/v1/rotas/",
         json={

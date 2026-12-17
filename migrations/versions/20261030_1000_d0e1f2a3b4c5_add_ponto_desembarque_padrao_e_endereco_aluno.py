@@ -1,4 +1,4 @@
-"""add rota_aluno.ponto_desembarque_padrao_id e endereco de moradia do aluno
+"""add rota_aluno.ponto_desembarque_padrao_id and the student's home address
 
 Revision ID: d0e1f2a3b4c5
 Revises: c9d0e1f2a3b4

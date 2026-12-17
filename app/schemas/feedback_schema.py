@@ -25,7 +25,7 @@ class FeedbackCreateRequestSchema(BaseSchema):
     tamanho_tela = fields.String(
         load_default=None, allow_none=True, validate=validate.Regexp(r"^\d{2,5}x\d{2,5}$")
     )
-    # JPEG em base64, sem o prefixo "data:". Só o app envia; fica guardado para quem analisa o relato.
+    # Base64 JPEG, without the "data:" prefix. Only the app sends it; kept for the report reviewer.
     captura = fields.String(
         load_default=None,
         allow_none=True,

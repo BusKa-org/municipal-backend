@@ -5,7 +5,7 @@ from app.models.notificacao import Notificacao
 from app.models.viagem import AlunosConfirmados, ViagemPonto
 from tests.factories.geo_factory import PontoFactory
 
-# Dois pontos a cerca de 1 km um do outro.
+# Two stops about 1 km apart.
 LAT, LON = -7.2300, -35.8800
 
 
@@ -201,7 +201,7 @@ def test_chegada_antiga_e_conferencia_nao_avisam(
     motorista.client.post(_url(v), json={"eventos": [_evento(p1, minutos_atras=30)]})
     assert _avisos(_db, aluno) == 0
 
-    # O mesmo aluno passa a esperar no p2: a chegada por conferência também não avisa.
+    # The same student now waits at p2: an arrival by conferencia doesn't notify either.
     conf = _db.session.get(AlunosConfirmados, (v.id, aluno.user.id))
     conf.ponto_embarque_id = p2.id
     _db.session.commit()

@@ -1,7 +1,7 @@
-"""password_reset_token guarda só o hash (SHA-256) do token, como o buska-core
+"""password_reset_token stores only the token's hash (SHA-256), like buska-core
 
-Os links de redefinição em aberto deixam de valer: o token em texto puro não é
-convertido, as linhas são apagadas e quem pediu recebe um link novo ao pedir de novo.
+Open reset links stop working: the plain-text token isn't converted, the rows are deleted
+and whoever asked gets a new link when they ask again.
 
 Revision ID: f0a1b2c3d4e5
 Revises: e9f0a1b2c3d4
@@ -32,7 +32,7 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     """Downgrade database schema."""
-    # O hash não volta a ser token: os links em aberto também se perdem na volta.
+    # The hash can't become a token again: open links are lost on downgrade too.
     op.execute("DELETE FROM password_reset_token")
     op.drop_column("password_reset_token", "token_hash")
     op.add_column("password_reset_token", sa.Column("token", sa.String(64), nullable=False))

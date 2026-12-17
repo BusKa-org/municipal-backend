@@ -1,4 +1,4 @@
-"""Testes do layout HTML dos e-mails e do envio com logo inline."""
+"""Tests for the e-mail HTML layout and sending with an inline logo."""
 
 import smtplib
 

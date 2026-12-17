@@ -21,13 +21,13 @@ audit_logger = AuditLogger()
 
 
 def _senha_alterada_em(user_id: Any) -> Any:
-    """Token emitido antes da última troca de senha não vale mais."""
+    """A token issued before the last password change is no longer valid."""
     return db.session.query(User.senha_alterada_em).filter(User.id == user_id).scalar()
 
 
 token_revogado = issued_before_password_change(_senha_alterada_em)
 
-# Token revogado conta pelo IP: quem tem um token vazado não esgota o limite do dono.
+# Revoked tokens count by IP: someone holding a leaked token can't use up the owner's limit.
 limiter = RateLimiter(is_revoked=token_revogado)
 
 limite_auth_por_email = limiter.limit(

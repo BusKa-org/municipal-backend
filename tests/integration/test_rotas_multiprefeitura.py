@@ -1,7 +1,7 @@
-"""Rotas abertas a alunos de outras prefeituras, com foco em NÃO vazar dados entre prefeituras.
+"""Routes open to students from other prefeituras, focused on NOT leaking data between prefeituras.
 
-Cenário: a prefeitura dona da rota é `other_prefeitura` (P2). O aluno de fora é o `aluno`,
-que pertence à `prefeitura` (P1). O gestor de P1 nunca enxerga a rota de P2.
+Setup: the route's owner prefeitura is `other_prefeitura` (P2). The outside student is
+`aluno`, from `prefeitura` (P1). P1's gestor never sees P2's route.
 """
 
 from datetime import date, timedelta
@@ -19,7 +19,7 @@ pytestmark = pytest.mark.integration
 
 @pytest.fixture()
 def cenario_p2(_db, other_prefeitura, other_motorista):
-    """Rota da P2 com um ponto de instituição, um horário de IDA e uma viagem de amanhã."""
+    """P2 route with an institution stop, an IDA schedule and a trip tomorrow."""
     onibus = OnibusFactory(prefeitura_id=other_prefeitura.id)
     _db.session.add(onibus)
     _db.session.flush()
@@ -71,7 +71,7 @@ def _ids(resp):
     return [item["id"] for item in resp.get_json()["items"]]
 
 
-# ─── Fechada: nada vaza ─────────────────────────────────────────────────────
+# ─── Closed: nothing leaks ───────────────────────────────────────────────────
 
 
 def test_prefeitura_fechada_nada_aparece_nem_abre_para_aluno_de_fora(aluno, cenario_p2):
@@ -85,7 +85,7 @@ def test_prefeitura_fechada_nada_aparece_nem_abre_para_aluno_de_fora(aluno, cena
     assert resp.status_code == 403
 
 
-# ─── Aberta: só o que o aluno precisa ───────────────────────────────────────
+# ─── Open: only what the student needs ───────────────────────────────────────
 
 
 def test_aberta_so_aparece_quando_o_aluno_pede_outras(_db, aluno, other_prefeitura, cenario_p2):
@@ -115,7 +115,7 @@ def test_busca_por_nome_da_rota_do_municipio_e_uf(_db, aluno, other_prefeitura, 
     _abrir(_db, other_prefeitura)
     base = "/v1/rotas/?incluir_outras=true"
 
-    assert len(_ids(aluno.client.get(f"{base}&q=universitaria"))) == 0  # sem acento não casa
+    assert len(_ids(aluno.client.get(f"{base}&q=universitaria"))) == 0  # no accent doesn't match
     assert len(_ids(aluno.client.get(f"{base}&q=Universit"))) == 1
     assert len(_ids(aluno.client.get(f"{base}&q={other_prefeitura.nome[:4]}"))) == 1
     assert len(_ids(aluno.client.get(f"{base}&q=zzzz"))) == 0
@@ -139,7 +139,7 @@ def test_rota_da_propria_prefeitura_vem_antes_mesmo_com_nome_depois(
     _db, aluno, rota, other_prefeitura, cenario_p2
 ):
     _abrir(_db, other_prefeitura)
-    rota.nome = "ZZZ rota da casa"  # alfabeticamente depois da rota de fora
+    rota.nome = "ZZZ rota da casa"  # alphabetically after the outside route
     _db.session.commit()
 
     ids = _ids(aluno.client.get("/v1/rotas/?incluir_outras=true"))
@@ -161,7 +161,7 @@ def test_aluno_de_fora_inscreve_le_e_confirma_presenca(_db, aluno, other_prefeit
     assert [v["viagem_id"] for v in agenda] == [str(cenario_p2["viagem"].id)]
 
     viagem_id = cenario_p2["viagem"].id
-    # O embarque precisa ser outro ponto da rota: o ponto da instituição é o desembarque da ida.
+    # Boarding must be another stop on the route: the institution stop is the IDA drop-off.
     parada = Ponto(
         prefeitura_id=other_prefeitura.id, latitude=-7.21, longitude=-35.91, apelido="Parada P2"
     )
@@ -197,7 +197,7 @@ def test_aluno_de_fora_nao_escreve_na_rota(_db, aluno, other_prefeitura, cenario
     assert aluno.client.delete(f"/v1/rotas/{rota.id}").status_code == 403
     assert (
         aluno.client.get(f"/v1/rotas/{rota.id}/instituicoes/ordem").status_code == 403
-    )  # só gestor e motorista
+    )  # gestor and driver only
 
 
 def test_fechar_a_entrada_nao_expulsa_nem_prende_quem_ja_esta(
@@ -217,12 +217,12 @@ def test_fechar_a_entrada_nao_expulsa_nem_prende_quem_ja_esta(
 def test_aluno_de_uma_terceira_prefeitura_nao_entra_na_rota_fechada(
     _db, other_aluno, prefeitura, other_prefeitura, cenario_p2, rota
 ):
-    # other_aluno é da P2 e enxerga a rota da P2, mas não a da P1 (que está fechada).
+    # other_aluno is from P2 and sees P2's route, but not P1's (which is closed).
     assert other_aluno.client.get(f"/v1/rotas/{rota.id}").status_code == 403
     assert other_aluno.client.get(f"/v1/rotas/{cenario_p2['rota'].id}").status_code == 200
 
 
-# ─── Gestor: abertura, isolamento e máscara ─────────────────────────────────
+# ─── Gestor: opening, isolation and masking ──────────────────────────────────
 
 
 def test_so_gestor_liga_a_abertura_e_so_da_propria_prefeitura(
@@ -283,7 +283,7 @@ def test_gestor_dono_ve_o_aluno_de_fora_so_como_outro_municipio(
 
     texto = resp.get_data(as_text=True)
     assert resp.status_code == 200
-    # Nenhum dado do aluno de fora aparece para o gestor dono da rota.
+    # No data of the outside student shows to the gestor who owns the route.
     for segredo in (aluno.user.nome, aluno.user.email, aluno.user.cpf, str(aluno.user.id)):
         assert segredo not in texto
     alunos = resp.get_json()["items"][0]["alunos"]

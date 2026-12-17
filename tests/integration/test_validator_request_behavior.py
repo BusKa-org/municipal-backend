@@ -123,7 +123,7 @@ def test_create_motorista_reports_invalid_cpf_in_the_message(gestor):
 
 @pytest.mark.integration
 def test_cadastro_de_motorista_sem_telefone(gestor):
-    """Telefone é opcional: sem ele o schema entrega None e o cadastro não pode quebrar."""
+    """Phone is optional: without it the schema gives None and sign-up must not break."""
     payload = {
         "nome": "Motorista Sem Telefone",
         "email": "motorista-sem-telefone@buska.test",
@@ -139,7 +139,7 @@ def test_cadastro_de_motorista_sem_telefone(gestor):
 
 @pytest.mark.integration
 def test_signup_nao_exige_matricula(client):
-    """Matrícula é opcional: sem ela, o cadastro passa da validação do corpo."""
+    """Matrícula is optional: without it, sign-up passes body validation."""
     payload = _signup_payload()
     del payload["matricula"]
 

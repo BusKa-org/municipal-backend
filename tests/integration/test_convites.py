@@ -1,4 +1,4 @@
-"""Convites de cadastro: /v1/convites."""
+"""Sign-up invites: /v1/convites."""
 
 import hashlib
 import hmac
@@ -38,7 +38,7 @@ def _lote(gestor, convites):
 
 
 def _enviar(_db, convite):
-    """Faz o que o job de envio faz: gera link e PIN e marca ENVIADO."""
+    """Does what the sending job does: creates link and PIN and marks ENVIADO."""
     settings = convite_service.convite_settings()
     token, pin = invites.issue_credentials(convite, settings)
     convite.pin_hash_app = convite_service._hash_pin_app(settings, convite, pin)
@@ -210,7 +210,7 @@ def test_validar_pin_certo_devolve_dados_e_termos(gestor, client, _db):
 
 def test_convite_enviado_antes_do_core_continua_valendo(gestor, client, app, _db):
     convite, _, _ = _convite_enviado(_db, gestor)
-    # Hashes como o municipal gravava antes: SHA-256 do token, HMAC do PIN com JWT_SECRET_KEY.
+    # Hashes as municipal used to store them: SHA-256 of the token, HMAC of the PIN with JWT_SECRET_KEY.
     token, pin = "token-antigo", "123456"
     chave = app.config["JWT_SECRET_KEY"].encode()
     convite.token_hash = hashlib.sha256(token.encode()).hexdigest()
@@ -229,7 +229,7 @@ def test_pin_errado_conta_tentativas_e_bloqueia_na_quinta(gestor, client, _db):
         assert r.get_json()["error"]["details"] == {"tentativas_restantes": restantes}
         assert "dados" not in r.get_json()
     assert client.post(url, json={"pin": "000000x"}).status_code == 429
-    # Bloqueado: nem o PIN certo passa.
+    # Locked: not even the right PIN gets through.
     assert client.post(url, json={"pin": pin}).status_code == 429
 
 
@@ -279,7 +279,7 @@ def test_aceite_maior_de_idade_cria_aluno_ativo_com_endereco_e_rota(gestor, clie
         "/v1/auth/login", json={"email": "ana@exemplo.test", "password": "SenhaForte123"}
     )
     assert login.status_code == 200
-    # O link não serve duas vezes.
+    # The link doesn't work twice.
     assert _aceite(client, token, pin).status_code == 404
 
 
@@ -394,7 +394,7 @@ def test_expirar_marca_status(gestor, _db):
     assert convite.status == EXPIRADO
 
 
-# ─── Pelo app: e-mail e PIN no lugar do link ───────────────────────────────────
+# ─── From the app: e-mail and PIN instead of the link ────────────────────────────
 
 
 def _codigo(client, email, pin):
@@ -480,11 +480,11 @@ def test_link_e_codigo_aceitam_o_mesmo_pin(gestor, client, _db):
     assert pelo_link.status_code == pelo_app.status_code == 200
 
 
-# ─── O aluno escolhe as instituições no cadastro ──────────────────────────────
+# ─── The student picks the institutions at sign-up ──────────────────────────────
 
 
 def _instituicao_na_rota(_db, prefeitura, rota, nome, na_rota=True):
-    """Instituição com parada; `na_rota=False` cria a parada fora da rota."""
+    """Institution with a stop; `na_rota=False` creates the stop off the route."""
     ponto = PontoFactory(prefeitura_id=prefeitura.id)
     _db.session.add(ponto)
     _db.session.flush()
@@ -539,7 +539,7 @@ def test_aceite_recusa_instituicao_fora_da_rota(gestor, client, prefeitura, rota
     assert Aluno.query.filter_by(email="ana@exemplo.test").first() is None
 
 
-# ─── Rotas extras: o aluno entra em todas ao aceitar ──────────────────────────
+# ─── Extra routes: the student joins all of them on accept ──────────────────────
 
 
 def _segunda_rota(_db, prefeitura, nome="Galante - Noite"):

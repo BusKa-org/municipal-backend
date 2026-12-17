@@ -1,4 +1,4 @@
-"""GET /v1/viagens/minhas devolve os ids dos pontos de cada aluno da viagem."""
+"""GET /v1/viagens/minhas returns the stop ids of each student on the trip."""
 
 import pytest
 

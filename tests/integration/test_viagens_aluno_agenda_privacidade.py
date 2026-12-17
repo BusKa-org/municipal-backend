@@ -1,10 +1,8 @@
-"""
-A agenda do aluno não pode expor a confirmação de outro aluno.
+"""A student's agenda must not expose another student's confirmation.
 
-Os campos `status_confirmacao` e `ponto_embarque_id` são dados pessoais:
-dizem se aquele aluno confirmou presença e em qual ponto ele embarca.
-Quando dois alunos estão confirmados na mesma viagem, a agenda de cada um
-deve refletir apenas o seu próprio registro.
+The `status_confirmacao` and `ponto_embarque_id` fields are personal data: they say
+whether that student confirmed presence and where they board. When two students are
+confirmed on the same trip, each one's agenda must reflect only their own record.
 """
 
 import pytest
@@ -19,7 +17,7 @@ from tests.factories.viagem_factory import AlunosConfirmadosFactory
 
 @pytest.fixture()
 def segundo_aluno(client, app, _db, prefeitura):
-    """Outro aluno da mesma prefeitura, para dividir a mesma viagem."""
+    """Another student of the same prefeitura, to share the same trip."""
     u = AlunoFactory(prefeitura_id=prefeitura.id)
     _db.session.add(u)
     _db.session.commit()
@@ -33,7 +31,7 @@ def segundo_aluno(client, app, _db, prefeitura):
 
 @pytest.fixture()
 def outro_ponto(_db, prefeitura):
-    """Segundo ponto de embarque, distinto do fixture `ponto`."""
+    """Second boarding stop, different from the `ponto` fixture."""
     p = PontoFactory(prefeitura_id=prefeitura.id)
     _db.session.add(p)
     _db.session.commit()
@@ -52,17 +50,16 @@ def viagem_com_dois_alunos_confirmados(
     ponto,
     outro_ponto,
 ):
-    """
-    Uma viagem com dois alunos confirmados, com dados deliberadamente
-    diferentes para que um registro nunca possa passar pelo outro.
+    """A trip with two confirmed students, with deliberately different data so one
+    record can never pass for the other.
 
-    aluno         -> confirmou,     embarca em `ponto`
-    segundo_aluno -> não confirmou, embarca em `outro_ponto`
+    aluno         -> confirmed,     boards at `ponto`
+    segundo_aluno -> not confirmed, boards at `outro_ponto`
     """
     viagem = viagem_futura_agendada_com_motorista
 
-    # `rota_aluno` já inscreveu o primeiro aluno; o segundo precisa da mesma rota,
-    # senão a viagem nem aparece na agenda dele.
+    # `rota_aluno` already subscribed the first student; the second needs the same route,
+    # or the trip doesn't even show on their agenda.
     _db.session.add(RotaAlunoFactory(rota_id=rota.id, aluno_id=segundo_aluno.user.id))
 
     _db.session.add(
@@ -88,7 +85,7 @@ def viagem_com_dois_alunos_confirmados(
 
 
 def _item_da_viagem(actor, viagem):
-    """Retorna o item da agenda de `actor` correspondente a `viagem`."""
+    """Returns the item of `actor`'s agenda that matches `viagem`."""
     r = actor.client.get("/v1/viagens/aluno/agenda")
     assert r.status_code == 200, r.get_data(as_text=True)
 
@@ -100,12 +97,10 @@ def _item_da_viagem(actor, viagem):
 def test_agenda_mostra_apenas_a_confirmacao_do_proprio_aluno(
     viagem_com_dois_alunos_confirmados, aluno, segundo_aluno, ponto, outro_ponto
 ):
-    """
-    Cada aluno vê o seu próprio registro.
+    """Each student sees their own record.
 
-    Os dois registros têm valores opostos, então qualquer vazamento entre
-    eles é detectado: se a agenda devolver o registro errado, os valores
-    aparecem trocados.
+    The two records have opposite values, so any leak between them is caught: if the
+    agenda returns the wrong record, the values show up swapped.
     """
     viagem = viagem_com_dois_alunos_confirmados
 
@@ -122,7 +117,7 @@ def test_agenda_mostra_apenas_a_confirmacao_do_proprio_aluno(
 def test_agenda_nao_expoe_ponto_de_embarque_de_outro_aluno(
     viagem_com_dois_alunos_confirmados, aluno, segundo_aluno, ponto, outro_ponto
 ):
-    """O ponto de embarque de um aluno nunca aparece na agenda do outro."""
+    """One student's boarding stop never shows on the other's agenda."""
     viagem = viagem_com_dois_alunos_confirmados
 
     item_do_aluno = _item_da_viagem(aluno, viagem)
@@ -135,17 +130,16 @@ def test_agenda_nao_expoe_ponto_de_embarque_de_outro_aluno(
 def test_contagem_de_confirmados_continua_somando_a_viagem_inteira(
     viagem_com_dois_alunos_confirmados, aluno, segundo_aluno
 ):
-    """
-    A lotação do ônibus é um número da viagem, não do aluno.
+    """Bus occupancy is a trip number, not a student one.
 
-    Filtrar os dados pessoais não pode reduzir essa contagem ao registro de
-    quem pediu a agenda: os dois alunos devem ver o mesmo total.
+    Filtering personal data must not shrink that count to the requester's record: both
+    students must see the same total.
     """
     viagem = viagem_com_dois_alunos_confirmados
 
     item_do_aluno = _item_da_viagem(aluno, viagem)
     item_do_segundo = _item_da_viagem(segundo_aluno, viagem)
 
-    # apenas um dos dois confirmou presença
+    # only one of the two confirmed presence
     assert item_do_aluno["alunos_confirmados_count"] == 1
     assert item_do_segundo["alunos_confirmados_count"] == 1

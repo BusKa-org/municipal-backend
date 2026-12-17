@@ -1,4 +1,4 @@
-"""GET /notificacoes paginado e GET /notificacoes/nao-lidas."""
+"""Paginated GET /notificacoes and GET /notificacoes/nao-lidas."""
 
 from datetime import UTC, datetime, timedelta
 

@@ -48,11 +48,11 @@ class PontoFlatResponseSchema(BaseSchema):
     latitude = fields.Float()
     longitude = fields.Float()
     ordem = fields.Integer()
-    # AMBOS, IDA ou VOLTA. Só vem em GET /rotas/{id}/pontos e em /viagens/{id}/pontos-embarque.
+    # AMBOS, IDA or VOLTA. Only in GET /rotas/{id}/pontos and /viagens/{id}/pontos-embarque.
     sentido = fields.String()
-    # Só vem preenchido em GET /rotas/{id}/pontos; nos demais usos o campo é omitido.
+    # Only filled in GET /rotas/{id}/pontos; omitted everywhere else.
     instituicao = fields.Nested(PontoInstituicaoResponseSchema, allow_none=True)
-    # Também só em GET /rotas/{id}/pontos: "Rua, número - bairro", ou null sem endereço.
+    # Also only in GET /rotas/{id}/pontos: "Rua, número - bairro", or null without an address.
     endereco = fields.String(allow_none=True)
 
 

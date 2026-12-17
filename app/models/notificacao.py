@@ -4,5 +4,5 @@ from .base import db
 
 
 class Notificacao(NotificacaoMixin, db.Model):
-    # O mixin traz as colunas, a FK para usuario e o índice idx_notificacoes_usuario.
+    # The mixin brings the columns, the FK to usuario and the idx_notificacoes_usuario index.
     __tablename__ = "notificacoes"

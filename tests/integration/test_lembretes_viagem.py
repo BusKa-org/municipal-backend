@@ -1,4 +1,4 @@
-"""Lembretes da viagem: 10 horas antes (alunos da rota) e 10 minutos antes (motorista e confirmados)."""
+"""Trip reminders: 10 hours before (route students) and 10 minutes before (driver and confirmed)."""
 
 from datetime import date, datetime, time, timedelta
 from unittest.mock import patch

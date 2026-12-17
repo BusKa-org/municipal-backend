@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Barra segredo antes de ir para o GitHub (repositório público). Roda as três checagens do
-# .pre-commit-config.yaml: arquivo de segredo, credencial colada no código e chave privada.
+# Blocks secrets before they reach GitHub (public repo). Runs the three checks from
+# .pre-commit-config.yaml: secret file, credential pasted in code and private key.
 #
-#   scripts/hook-segredos.sh staged   o que está no commit (hook pre-commit)
-#   scripts/hook-segredos.sh push     tudo que ainda não está no origin/main (hook pre-push)
+#   scripts/hook-segredos.sh staged   what is in the commit (pre-commit hook)
+#   scripts/hook-segredos.sh push     everything not yet on origin/main (pre-push hook)
 #
-# Instalação: scripts/instalar-hook-de-segredos.sh
+# Install: scripts/instalar-hook-de-segredos.sh
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 

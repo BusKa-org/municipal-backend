@@ -118,9 +118,10 @@ def test_list_my_rotas_usuario_inexistente_da_404(_db, gestor):
 
 
 def test_list_my_rotas_uuid_invalido_da_400(_db, gestor):
-    """Corrigido: `list_my_rotas` passou a chamar `validate_uuid`, como a
-    vizinha `list_all_rotas` já fazia. As duas agora tratam o mesmo argumento
-    do mesmo jeito, e id malformado vira 400 em vez do 500 do `DataError`."""
+    """Fixed: `list_my_rotas` now calls `validate_uuid`, as its neighbour
+    `list_all_rotas` already did. Both now treat the same argument the same way, and a
+    malformed id becomes 400 instead of the `DataError` 500.
+    """
     with pytest.raises(ValidationError):
         list_my_rotas("nao-e-uuid")
 
@@ -167,7 +168,7 @@ def test_inscricao_gestor_recebe_403(_db, gestor, rota):
 
 
 def test_inscricao_usuario_inexistente_recebe_403_e_nao_404(_db, aluno, rota):
-    """A checagem de papel vem antes da de existência, então some vira 403."""
+    """The role check comes before the existence check, so a missing user becomes 403."""
     with pytest.raises(ForbiddenError):
         gerenciar_inscricao_aluno(novo_uuid(), str(rota.id), {"acao": "inscrever"})
 
@@ -281,8 +282,8 @@ def test_create_rota_com_coordenadas_cria_ponto_novo(_db, gestor):
 
 
 def test_create_rota_ponto_inexistente_da_404(_db, gestor):
-    # B51: antes o ponto inexistente era pulado com log e a rota nascia sem
-    # ele. Agora o `create_rota` recusa igual ao `add_ponto`.
+    # B51: a missing stop used to be skipped with a log and the route was created
+    # without it. Now `create_rota` refuses, like `add_ponto`.
     with pytest.raises(NotFoundError) as exc:
         create_rota(
             str(gestor.user.id),
@@ -294,10 +295,9 @@ def test_create_rota_ponto_inexistente_da_404(_db, gestor):
 
 
 def test_create_rota_recusa_ponto_de_outra_prefeitura(_db, gestor, other_prefeitura):
-    """O PR #39 fez o `create_rota` parar de vincular ponto de outra
-    prefeitura, escolhendo pular em silêncio. Esse PR desfez o empate com o
-    `add_ponto`, que levanta: agora os dois recusam do mesmo jeito e a rota
-    inteira é abortada.
+    """PR #39 stopped `create_rota` from linking another prefeitura's stop by silently
+    skipping it. This PR broke the tie with `add_ponto`, which raises: now both refuse the
+    same way and the whole route is aborted.
     """
     ponto_alheio = cria_ponto(_db, other_prefeitura.id, apelido="Alheio")
 
@@ -339,13 +339,12 @@ def test_create_rota_descarta_dia_invalido_sem_erro(_db, gestor):
 
 
 def test_create_rota_sentido_invalido_sobe_como_data_error(_db, gestor):
-    """Continua sendo 500 para o cliente, agora pelo handler genérico em vez do
-    `except Exception` do serviço, e sem o SQL embutido na resposta.
+    """Still a 500 for the client, now from the generic handler instead of the service's
+    `except Exception`, and without the SQL in the response.
 
-    Repare na diferença para o `add_horario`: lá o serviço faz
-    `DiaDaSemana(dia_str)` e o enum levanta `ValueError` antes do banco. Aqui o
-    `sentido` vai cru para a coluna, então quem recusa é o Postgres, com
-    `DataError`. Virar 400 nos dois exige validar na borda.
+    Note the difference from `add_horario`: there the service does `DiaDaSemana(dia_str)`
+    and the enum raises `ValueError` before the database. Here `sentido` goes raw to the
+    column, so Postgres refuses it with `DataError`. Making both 400 needs edge validation.
     """
     with pytest.raises(DataError):
         create_rota(
@@ -367,7 +366,7 @@ def test_add_ponto_vincula_ponto_existente(_db, gestor, rota, ponto):
 
     vinculo = RotaPonto.query.filter_by(rota_id=rota.id).one()
     assert vinculo.ponto_id == ponto.id
-    assert vinculo.ordem == 1  # ordem default
+    assert vinculo.ordem == 1  # default order
 
 
 def test_add_ponto_cria_ponto_por_coordenadas(_db, gestor, rota):
@@ -383,19 +382,18 @@ def test_add_ponto_cria_ponto_por_coordenadas(_db, gestor, rota):
 
 
 def test_add_ponto_apaga_os_pontos_anteriores_da_rota(_db, gestor, rota, ponto, rota_ponto):
-    """
-    CARACTERIZAÇÃO DE FALHA CONHECIDA (não corrigida aqui).
+    """KNOWN BUG CHARACTERIZATION (not fixed here).
 
-    O nome ``add_ponto`` promete adicionar. A implementação apaga todos os
-    ``RotaPonto`` da rota e recria a lista a partir do payload. Um cliente que
-    mande um ponto só perde os demais.
+    The name ``add_ponto`` promises to add. The implementation deletes all the route's
+    ``RotaPonto`` and rebuilds the list from the payload. A client that sends a single
+    stop loses the others.
     """
     outro = cria_ponto(_db, rota.prefeitura_id, apelido="Novo")
 
     add_ponto(str(gestor.user.id), str(rota.id), {"pontos": [{"ponto_id": str(outro.id)}]})
 
     vinculos = RotaPonto.query.filter_by(rota_id=rota.id).all()
-    # FALHA: substitui em vez de adicionar, o ponto anterior sumiu.
+    # BUG: replaces instead of adding, the previous stop is gone.
     assert [v.ponto_id for v in vinculos] == [outro.id]
 
 
@@ -436,8 +434,8 @@ def test_add_ponto_lista_vazia_da_400(_db, gestor, rota):
 
 
 def test_add_ponto_de_outra_prefeitura_agora_da_403(_db, gestor, rota, other_prefeitura):
-    # Antes o ponto alheio era descartado em silêncio e a API
-    # respondia sucesso. Agora a substituição inteira é abortada.
+    # The foreign stop used to be dropped silently and the API answered success. Now
+    # the whole replacement is aborted.
     ponto_alheio = cria_ponto(_db, other_prefeitura.id, apelido="Alheio")
 
     with pytest.raises(ForbiddenError) as exc:
@@ -451,7 +449,7 @@ def test_add_ponto_de_outra_prefeitura_agora_da_403(_db, gestor, rota, other_pre
 
 
 def test_add_ponto_sem_nome_ou_coordenada_agora_da_400(_db, gestor, rota):
-    # Ponto novo incompleto era descartado em silêncio.
+    # An incomplete new stop used to be dropped silently.
     with pytest.raises(ValidationError) as exc:
         add_ponto(str(gestor.user.id), str(rota.id), {"pontos": [{"latitude": -7.21}]})
 
@@ -470,12 +468,11 @@ def test_add_horario_cria_horario_e_dias(_db, gestor, rota):
 
 
 def test_add_horario_motorista_recebe_403(_db, motorista, rota):
-    """
-    CARACTERIZAÇÃO DE DIVERGÊNCIA (não corrigida aqui).
+    """DIVERGENCE CHARACTERIZATION (not fixed here).
 
-    ``create_rota`` deixa o motorista criar rota com grade de horários junto.
-    ``add_horario`` recusa o mesmo motorista. A regra de papel muda conforme o
-    caminho usado para escrever o mesmo dado.
+    ``create_rota`` lets a driver create a route with its schedules. ``add_horario``
+    refuses the same driver. The role rule changes with the path used to write the same
+    data.
     """
     with pytest.raises(ForbiddenError) as exc:
         add_horario(
@@ -515,7 +512,7 @@ def test_add_horario_sem_dias_da_400(_db, gestor, rota):
 
 
 def test_add_horario_dia_invalido_sobe_como_value_error(_db, gestor, rota):
-    """Mesma troca do `create_rota`: o `ValueError` do enum sobe cru."""
+    """Same change as `create_rota`: the enum's `ValueError` propagates raw."""
     with pytest.raises(ValueError):
         add_horario(
             str(gestor.user.id),
@@ -562,8 +559,8 @@ def test_get_horarios_cross_tenant_bloqueado_para_motorista(_db, other_motorista
 
 
 def test_get_horarios_aluno_de_outra_prefeitura_agora_da_403(_db, other_aluno, rota, horario_rota):
-    # O guarda deixava ALUNO passar porque só comparava a
-    # prefeitura para GESTOR e MOTORISTA. Agora vale para todos os papéis.
+    # The guard let ALUNO through because it only compared the prefeitura for GESTOR
+    # and MOTORISTA. Now it applies to every role.
     with pytest.raises(ForbiddenError) as exc:
         get_horarios(str(other_aluno.user.id), str(rota.id))
 
@@ -596,7 +593,7 @@ def test_get_by_id_cross_tenant_bloqueado_para_gestor(_db, other_gestor, rota):
 
 
 def test_get_by_id_aluno_de_outra_prefeitura_agora_da_403(_db, other_aluno, rota):
-    # Mesmo guarda do `get_horarios`.
+    # Same guard as `get_horarios`.
     with pytest.raises(ForbiddenError) as exc:
         get_by_id(str(other_aluno.user.id), str(rota.id))
 
@@ -631,7 +628,7 @@ def test_update_rota_ignora_campos_ausentes(_db, gestor, rota):
 
 
 def test_update_rota_motorista_recebe_403(_db, motorista, rota):
-    """Ao contrário de ``create_rota`` e ``add_ponto``, aqui só GESTOR passa."""
+    """Unlike ``create_rota`` and ``add_ponto``, only GESTOR gets through here."""
     with pytest.raises(ForbiddenError) as exc:
         update_rota(str(motorista.user.id), str(rota.id), {"nome": "x"})
 
@@ -750,9 +747,8 @@ def test_get_pontos_by_rota_inexistente_da_404(_db, gestor):
 
 
 def test_get_pontos_by_rota_agora_checa_tenant(_db, other_gestor, rota, ponto, rota_ponto):
-    # Esta era a pior das três: nenhuma checagem de prefeitura,
-    # e o `rota_id` é parâmetro de path, então qualquer autenticado lia as
-    # coordenadas de embarque de qualquer rota.
+    # This was the worst of the three: no prefeitura check, and `rota_id` is a path
+    # parameter, so any authenticated user read the boarding coordinates of any route.
     with pytest.raises(ForbiddenError) as exc:
         get_pontos_by_rota(str(other_gestor.user.id), str(rota.id))
 
@@ -760,19 +756,18 @@ def test_get_pontos_by_rota_agora_checa_tenant(_db, other_gestor, rota, ponto, r
 
 
 def test_papeis_aceitos_por_funcao_de_escrita(_db, gestor, motorista, aluno, rota, ponto):
-    """
-    Resumo executável de quem escreve o quê hoje. Três regras diferentes no
-    mesmo módulo, uma por função. Serve de rede para a unificação futura.
+    """Executable summary of who writes what today. Three different rules in the same
+    module, one per function. A safety net for the future unification.
     """
     assert gestor.user.role == UserRole.GESTOR
     assert motorista.user.role == UserRole.MOTORISTA
     assert aluno.user.role == UserRole.ALUNO
 
-    # create_rota e add_ponto: GESTOR e MOTORISTA.
+    # create_rota and add_ponto: GESTOR and MOTORISTA.
     create_rota(str(motorista.user.id), {"nome": "ok"})
     add_ponto(str(motorista.user.id), str(rota.id), {"pontos": [{"ponto_id": str(ponto.id)}]})
 
-    # add_horario, update_rota e delete_rota: só GESTOR.
+    # add_horario, update_rota and delete_rota: GESTOR only.
     for chamada in (
         lambda: add_horario(
             str(motorista.user.id),
@@ -785,6 +780,6 @@ def test_papeis_aceitos_por_funcao_de_escrita(_db, gestor, motorista, aluno, rot
         with pytest.raises(ForbiddenError):
             chamada()
 
-    # gerenciar_inscricao_aluno: só ALUNO.
+    # gerenciar_inscricao_aluno: ALUNO only.
     with pytest.raises(ForbiddenError):
         gerenciar_inscricao_aluno(str(gestor.user.id), str(rota.id), {"acao": "inscrever"})

@@ -1,4 +1,4 @@
-"""Viagem em andamento: aviso ao motorista sem movimento há 15 minutos e teto de 5 horas."""
+"""Running trip: warning to a driver with no movement for 15 minutes, and the 5-hour limit."""
 
 from datetime import UTC, date, datetime, timedelta
 from unittest.mock import patch
@@ -40,7 +40,7 @@ def _rodar(app, _db):
     with app.app_context(), patch("app.tasks.andamento_tasks.scheduler") as agendador:
         agendador.app = app
         resultado = vigiar_viagens_em_andamento(agora=AGORA)
-    # A tarefa usa a própria sessão: solta o cache da sessão do teste para reler do banco.
+    # The task uses its own session: expire the test session's cache to reread from the database.
     _db.session.expire_all()
     return resultado
 

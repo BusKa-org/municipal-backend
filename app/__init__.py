@@ -59,12 +59,11 @@ def create_app() -> Flask:
     app = Flask(__name__)
     app.url_map.strict_slashes = False
 
-    # A ordem das chamadas abaixo é a mesma da versão anterior desta função e
-    # não deve ser alterada: o registro dos namespaces define o app.url_map.
+    # Keep the call order below: namespace registration defines app.url_map.
     init_firebase(settings)
     app.extensions["push_sender"] = FcmPushSender(settings.PUSH_DATA_TTL_SECONDS)
-    # O app manda o token no cabeçalho Authorization; o site recebe o mesmo token em
-    # cookie httpOnly, com CSRF duplo e SameSite Strict.
+    # The app sends the token in the Authorization header; the website gets the same token in an
+    # httpOnly cookie, with double-submit CSRF and SameSite Strict.
     configure_base(app, settings, jwt_cookies=True)
     app.config["VIAGEM_DURACAO_PADRAO_MINUTOS"] = settings.VIAGEM_DURACAO_PADRAO_MINUTOS
     register_extensions(app, settings)
@@ -76,7 +75,7 @@ def create_app() -> Flask:
 
     register_jwt_handlers(jwt, is_revoked=token_revogado)
     register_error_handlers(app, payload_hook=manter_aviso_de_servico_externo)
-    # flask-restx responde sozinho as HTTPException dos Resources: o 429 por rota vai nele também.
+    # flask-restx answers HTTPExceptions from Resources itself, so the per-route 429 goes there too.
     register_api_error_handlers(api)
     register_openapi_routes(app, api)
     register_health_routes(
@@ -118,8 +117,8 @@ AUTHORIZATIONS = {
     }
 }
 
-# Ordem preservada da montagem original: qualquer mudança aqui altera o
-# app.url_map, que é contrato público consumido pelo frontend.
+# Order kept from the original setup: any change here alters app.url_map, a public
+# contract the frontend relies on.
 NAMESPACES = (
     (auth_ns, "/v1/auth"),
     (user_ns, "/v1/users"),
@@ -141,13 +140,13 @@ NAMESPACES = (
 
 
 def register_extensions(app: Flask, settings: Settings) -> None:
-    """Logging, CORS e as extensões Flask (SQLAlchemy, JWT)."""
+    """Logging, CORS and the Flask extensions (SQLAlchemy, JWT)."""
     setup_logging(app)
     setup_request_id_middleware(app)
     logger.info(
         "Application starting", extra={"environment": settings.ENV, "debug": settings.DEBUG}
     )
-    # Sessão por cookie exige origens explícitas em CORS_ORIGINS: com "*" o navegador recusa credenciais.
+    # Cookie sessions need explicit origins in CORS_ORIGINS: with "*" the browser refuses credentials.
     init_cors(
         app,
         settings,
@@ -170,7 +169,7 @@ def register_extensions(app: Flask, settings: Settings) -> None:
 
 
 def configure_security(app: Flask, settings: Settings) -> None:
-    """Headers de segurança e checagem de produção. O CSP é o mesmo de antes do buska-core."""
+    """Security headers and the production check. The CSP is the same as before buska-core."""
     setup_security_headers(
         app,
         csp_extra_sources={
@@ -190,7 +189,7 @@ def configure_security(app: Flask, settings: Settings) -> None:
 
 
 def register_blueprints(app: Flask) -> Api:
-    """Cria a Api do flask-restx e registra os namespaces da v1."""
+    """Creates the flask-restx Api and registers the v1 namespaces."""
     api = Api(
         app,
         title="BusKá API",
@@ -210,8 +209,8 @@ def register_blueprints(app: Flask) -> Api:
 
 
 def manter_aviso_de_servico_externo(payload: dict[str, Any], err: Exception, status: int) -> Any:
-    """CEP e roteamento fora do ar (502/503) mantêm a mensagem: é texto fixo nosso, sem detalhe interno,
-    e diz ao usuário que pode tentar de novo ou digitar o endereço à mão."""
+    """CEP and routing outages (502/503) keep their message: it is our fixed text, with no
+    internal detail, and tells the user to retry or type the address by hand."""
     if isinstance(err, AppError) and status in (502, 503):
         payload["error"]["message"] = err.message
     return payload

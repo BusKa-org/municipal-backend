@@ -1,4 +1,4 @@
-"""add extensoes unaccent e pg_trgm para a busca de instituições
+"""add unaccent and pg_trgm extensions for institution search
 
 Revision ID: b4c5d6e7f8a9
 Revises: a3b4c5d6e7f8
@@ -24,4 +24,4 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     """Downgrade database schema."""
-    # As extensões ficam: outra consulta pode depender delas e removê-las não devolve nada.
+    # The extensions stay: another query may depend on them and removing them gains nothing.

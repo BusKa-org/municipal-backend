@@ -11,7 +11,7 @@ def test_get_aluno_agenda_only_allows_aluno(gestor):
 def test_get_aluno_agenda_success(
     aluno, rota_aluno, viagem_futura_agendada_com_motorista, dia_operacao
 ):
-    # rota_aluno e dia_operacao garantem que a viagem está "no contexto" do aluno/rota
+    # rota_aluno and dia_operacao put the trip "in context" for the student/route
     r = aluno.client.get("/v1/viagens/aluno/agenda")
     assert r.status_code == 200, r.get_data(as_text=True)
 
@@ -22,7 +22,7 @@ def test_get_aluno_agenda_success(
 
     assert data["total"] >= 1
     assert isinstance(data["items"], list)
-    # contrato mínimo esperado do ViagemResponseSchema
+    # minimum contract expected from ViagemResponseSchema
     first = data["items"][0]
     assert "viagem_id" in first
     assert "data" in first

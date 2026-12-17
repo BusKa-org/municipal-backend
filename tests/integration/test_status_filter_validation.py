@@ -1,10 +1,10 @@
-"""Filtro ?status= das listagens do gestor (alunos e ocorrências).
+"""The ?status= filter of the gestor listings (students and ocorrências).
 
-Os dois serviços faziam `Enum[status]` dentro de um `try/except KeyError: pass`.
-Quando o gestor mandava um status inválido (typo, lowercase, valor de outra
-enum) o filtro era descartado em silêncio e a query voltava **tudo** com 200. O
-gestor via uma tela que dizia "pendentes de aprovação" listando gente já ativa,
-sem nenhum sinal de erro. Agora vira 400 VALIDATION_ERROR nos dois.
+Both services did `Enum[status]` inside a `try/except KeyError: pass`. When the
+gestor sent an invalid status (typo, lowercase, a value from another enum) the filter
+was silently dropped and the query returned **everything** with 200. The gestor saw a
+screen saying "pending approval" listing people already active, with no sign of
+error. Now both return 400 VALIDATION_ERROR.
 """
 
 import pytest
@@ -15,7 +15,7 @@ from app.models.ocorrencia import Ocorrencia
 
 @pytest.mark.integration
 def test_status_invalido_devolve_400_e_nao_lista_todo_mundo(gestor, aluno, aluno_pending, _db):
-    """O erro precisa ser explícito — não pode cair para "sem filtro"."""
+    """The error must be explicit; it can't fall back to "no filter"."""
     aluno.user.status = UserStatus.ACTIVE
     _db.session.commit()
 
@@ -25,13 +25,13 @@ def test_status_invalido_devolve_400_e_nao_lista_todo_mundo(gestor, aluno, aluno
 
     body = r.get_json() or {}
     assert body["error"]["code"] == "VALIDATION_ERROR"
-    # o vazamento antigo: responder 200 com a lista inteira
+    # the old leak: answering 200 with the whole list
     assert "items" not in body, "filtro inválido não pode devolver a lista sem filtro"
 
 
 @pytest.mark.integration
 def test_status_valido_continua_filtrando(gestor, aluno, aluno_pending, _db):
-    """Guarda contra corrigir demais e passar a rejeitar status legítimo."""
+    """Guards against over-fixing and rejecting a legitimate status."""
     aluno.user.status = UserStatus.ACTIVE
     _db.session.commit()
 
@@ -46,7 +46,7 @@ def test_status_valido_continua_filtrando(gestor, aluno, aluno_pending, _db):
 
 @pytest.mark.integration
 def test_sem_status_lista_todos(gestor, aluno, aluno_pending):
-    """Sem filtro continua listando a prefeitura inteira."""
+    """No filter still lists the whole prefeitura."""
     r = gestor.client.get("/v1/alunos/")
 
     assert r.status_code == 200, r.get_data(as_text=True)
@@ -58,7 +58,7 @@ def test_sem_status_lista_todos(gestor, aluno, aluno_pending):
 
 @pytest.fixture()
 def ocorrencias(_db, aluno):
-    """Uma ocorrência aberta e uma resolvida, ambas da prefeitura do gestor."""
+    """One open and one resolved ocorrência, both from the gestor's prefeitura."""
     aberta = Ocorrencia(
         autor_id=aluno.user.id,
         tipo=TipoOcorrencia.ATRASO,
@@ -78,20 +78,20 @@ def ocorrencias(_db, aluno):
 
 @pytest.mark.integration
 def test_ocorrencia_status_invalido_devolve_400(gestor, ocorrencias):
-    """Mesmo bug do lado das ocorrências: filtro inválido não pode virar 'sem filtro'."""
+    """Same bug on the ocorrências side: an invalid filter can't become 'no filter'."""
     r = gestor.client.get("/v1/ocorrencias/?status=aberta")
 
     assert r.status_code == 400, r.get_data(as_text=True)
 
     body = r.get_json() or {}
     assert body["error"]["code"] == "VALIDATION_ERROR"
-    # a listagem devolve uma lista nua — o vazamento antigo era 200 + tudo
+    # the listing returns a bare list; the old leak was 200 + everything
     assert not isinstance(body, list)
 
 
 @pytest.mark.integration
 def test_ocorrencia_status_valido_continua_filtrando(gestor, ocorrencias):
-    """Guarda contra passar a rejeitar status legítimo."""
+    """Guards against rejecting a legitimate status."""
     aberta, _resolvida = ocorrencias
 
     r = gestor.client.get("/v1/ocorrencias/?status=ABERTA")
