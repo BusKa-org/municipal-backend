@@ -60,7 +60,6 @@ def register_models(api):
         },
     )
 
-    # Sem `pontos` e `horarios`: eles têm endpoints próprios (`/rotas/{id}/pontos` e `/horarios`).
     rota_update_request = api.model(
         "RotaUpdateRequest",
         {
