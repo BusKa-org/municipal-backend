@@ -1,9 +1,12 @@
 from http import HTTPStatus
 
+from flask import request
 from flask_jwt_extended import get_jwt_identity, jwt_required
 from flask_restx import Namespace, Resource, reqparse
 
 from app.api.contracts import dashboard_contract
+from app.schemas.dashboard_schema import ViagensDoDiaQuerySchema
+from app.services import operacao_dia_service
 from app.services.dashboard_service import (
     obter_progresso_viagem,
     obter_telemetria_viagem,
@@ -14,6 +17,8 @@ api = Namespace("dashboard", description="Métricas e Relatórios para o Gestor"
 
 models = dashboard_contract.register_models(api)
 
+viagens_do_dia_query_schema = ViagensDoDiaQuerySchema()
+
 relatorio_parser = reqparse.RequestParser()
 relatorio_parser.add_argument(
     "data_inicio", type=str, required=True, help="Data de início do relatório (YYYY-MM-DD)"
@@ -21,6 +26,35 @@ relatorio_parser.add_argument(
 relatorio_parser.add_argument(
     "data_fim", type=str, required=True, help="Data de fim do relatório (YYYY-MM-DD)"
 )
+
+
+@api.route("/dia")
+class ResumoDoDiaResource(Resource):
+    @api.doc("resumo_do_dia")
+    @api.marshal_with(models["resumo_do_dia"], code=HTTPStatus.OK)
+    @jwt_required()
+    def get(self):
+        """Números e pendências de hoje."""
+        return operacao_dia_service.resumo(get_jwt_identity()), 200
+
+
+@api.route("/dia/viagens")
+class ViagensDoDiaResource(Resource):
+    @api.doc(
+        "viagens_do_dia",
+        params={
+            "limit": "Viagens por página, de 1 a 100 (padrão 8)",
+            "offset": "Quantas pular",
+            "q": "Parte do nome da rota ou do motorista",
+            "status": "AGENDADA, EM_ANDAMENTO, FINALIZADA ou CANCELADA",
+        },
+    )
+    @api.marshal_with(models["viagens_do_dia"], code=HTTPStatus.OK)
+    @jwt_required()
+    def get(self):
+        """Viagens de hoje, por página, com busca e filtro de situação."""
+        filtros = viagens_do_dia_query_schema.load(request.args.to_dict())
+        return operacao_dia_service.viagens(get_jwt_identity(), filtros), 200
 
 
 @api.route("/viagens/<string:viagem_id>/progresso")

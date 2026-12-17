@@ -38,7 +38,56 @@ def register_models(api):
         },
     )
 
+    resumo_do_dia = api.model(
+        "ResumoDoDia",
+        {
+            "data": fields.String(description="Dia consultado (YYYY-MM-DD)"),
+            "viagens": fields.Integer(description="Total de viagens do dia"),
+            "agendadas": fields.Integer(),
+            "em_andamento": fields.Integer(),
+            "finalizadas": fields.Integer(),
+            "canceladas": fields.Integer(),
+            "confirmados": fields.Integer(description="Presenças confirmadas, sem as canceladas"),
+            "lugares": fields.Integer(description="Lugares das viagens que têm veículo"),
+            "confirmados_com_lugar": fields.Integer(
+                description="Confirmados das viagens que têm veículo (ocupação = este / lugares)"
+            ),
+            "iniciadas": fields.Integer(description="Viagens iniciadas por um motorista"),
+            "no_horario": fields.Integer(
+                description="Iniciadas até 10 minutos depois do horário previsto"
+            ),
+            "viagens_sem_motorista": fields.Integer(description="Agendadas e sem motorista"),
+            "ocorrencias_abertas": fields.Integer(),
+            "cadastros_em_analise": fields.Integer(description="Alunos que aguardam aprovação"),
+        },
+    )
+
+    viagem_do_dia = api.model(
+        "ViagemDoDia",
+        {
+            "id": fields.String(description="UUID da viagem"),
+            "horario": fields.String(description="Saída prevista (HH:MM)"),
+            "sentido": fields.String(description="IDA, VOLTA ou CIRCULAR"),
+            "rota": fields.String(),
+            "motorista": fields.String(description="Nome ou null"),
+            "placa": fields.String(description="Placa do veículo ou null"),
+            "confirmados": fields.Integer(),
+            "lugares": fields.Integer(description="Capacidade do veículo ou null"),
+            "status": fields.String(description="AGENDADA, EM_ANDAMENTO, FINALIZADA ou CANCELADA"),
+        },
+    )
+
+    viagens_do_dia = api.model(
+        "ViagensDoDia",
+        {
+            "items": fields.List(fields.Nested(viagem_do_dia)),
+            "total": fields.Integer(description="Total com os filtros, em todas as páginas"),
+        },
+    )
+
     return {
+        "resumo_do_dia": resumo_do_dia,
+        "viagens_do_dia": viagens_do_dia,
         "ponto_progresso": ponto_progresso,
         "relatorio_estatisticas": relatorio_estatisticas,
         "ponto_telemetria": ponto_telemetria,
