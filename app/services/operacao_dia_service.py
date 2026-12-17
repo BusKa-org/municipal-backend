@@ -14,7 +14,7 @@ from app.models.rota import HorarioRota, Rota
 from app.models.user import Aluno
 from app.models.viagem import AlunosConfirmados, Viagem
 from app.services import painel_gestor_service
-from app.services.painel_gestor_service import FUSO, TOLERANCIA_DE_SAIDA
+from app.services.painel_gestor_service import FUSO
 
 
 def _viagens_do_dia(prefeitura_id: Any, dia: date) -> Any:
@@ -43,6 +43,7 @@ def resumo(gestor_id: str) -> dict[str, Any]:
     """Números e pendências de hoje. Viagem cancelada só entra na contagem por situação."""
     prefeitura_id = get_gestor_or_403(gestor_id).prefeitura_id
     hoje = painel_gestor_service.hoje()
+    tolerancia = painel_gestor_service.tolerancia_de_saida(prefeitura_id)
     por_status = dict.fromkeys(StatusViagem, 0)
     total = confirmados = 0
     lugares = confirmados_com_lugar = 0
@@ -66,7 +67,7 @@ def resumo(gestor_id: str) -> dict[str, Any]:
         if viagem.inicio_real is not None:
             iniciadas += 1
             saida = datetime.combine(hoje, viagem.horario_saida, tzinfo=FUSO)
-            if viagem.inicio_real <= saida + TOLERANCIA_DE_SAIDA:
+            if viagem.inicio_real <= saida + tolerancia:
                 no_horario += 1
 
     ocorrencias = (

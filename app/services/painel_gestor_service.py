@@ -16,19 +16,24 @@ from app.models.enum import StatusOcorrencia, StatusViagem, UserStatus
 from app.models.geo import Instituicao
 from app.models.ocorrencia import Ocorrencia
 from app.models.onibus import Onibus
+from app.models.prefeitura import Prefeitura
 from app.models.rota import HorarioRota, Rota, RotaAluno, RotaPonto
 from app.models.user import Aluno, Motorista, User
 from app.models.viagem import AlunosConfirmados, Viagem
 
 FUSO = ZoneInfo("America/Sao_Paulo")
-TOLERANCIA_DE_SAIDA = timedelta(minutes=10)
 
 
 def hoje() -> date:
     return datetime.now(FUSO).date()
 
 
-def _pagina(
+def tolerancia_de_saida(prefeitura_id: Any) -> timedelta:
+    minutos = db.session.query(Prefeitura.tolerancia_minutos).filter_by(id=prefeitura_id).scalar()
+    return timedelta(minutes=minutos)
+
+
+def pagina(
     consulta: Any, filtros: dict[str, Any], montar: Callable[[Any], dict[str, Any]]
 ) -> dict[str, Any]:
     """`consulta` já filtrada e ordenada. O total conta todas as páginas."""
@@ -39,7 +44,7 @@ def _pagina(
     return {"items": itens, "total": total}
 
 
-def _buscar(consulta: Any, texto: str, *colunas: Any) -> Any:
+def buscar(consulta: Any, texto: str, *colunas: Any) -> Any:
     if not texto:
         return consulta
     condicoes = []
@@ -91,7 +96,7 @@ def viagens(gestor_id: str, filtros: dict[str, Any]) -> dict[str, Any]:
     consulta = _linhas_de_viagem(prefeitura_id, inicio, fim)
     if filtros["status"]:
         consulta = consulta.filter(Viagem.status == filtros["status"])
-    consulta = _buscar(consulta, filtros["q"], Rota.nome, Motorista.nome)
+    consulta = buscar(consulta, filtros["q"], Rota.nome, Motorista.nome)
     ordem = [Viagem.data, HorarioRota.horario_saida, Viagem.id]
     if inicio == fim:
         ordem.insert(
@@ -119,7 +124,7 @@ def viagens(gestor_id: str, filtros: dict[str, Any]) -> dict[str, Any]:
             "motivo_cancelamento": viagem.motivo_cancelamento,
         }
 
-    return _pagina(consulta.order_by(*ordem), filtros, montar)
+    return pagina(consulta.order_by(*ordem), filtros, montar)
 
 
 # ---------- Cadastros ----------
@@ -144,7 +149,7 @@ def rotas(gestor_id: str, filtros: dict[str, Any]) -> dict[str, Any]:
         .outerjoin(Onibus, Rota.veiculo_padrao_id == Onibus.id)
         .filter(Rota.prefeitura_id == prefeitura_id)
     )
-    consulta = _buscar(consulta, filtros["q"], Rota.nome, Motorista.nome, Onibus.placa)
+    consulta = buscar(consulta, filtros["q"], Rota.nome, Motorista.nome, Onibus.placa)
 
     def montar(rota: Any) -> dict[str, Any]:
         return {
@@ -160,7 +165,7 @@ def rotas(gestor_id: str, filtros: dict[str, Any]) -> dict[str, Any]:
             "horarios": rota.horarios,
         }
 
-    return _pagina(consulta.order_by(Rota.nome, Rota.id), filtros, montar)
+    return pagina(consulta.order_by(Rota.nome, Rota.id), filtros, montar)
 
 
 def alunos(gestor_id: str, filtros: dict[str, Any]) -> dict[str, Any]:
@@ -182,7 +187,7 @@ def alunos(gestor_id: str, filtros: dict[str, Any]) -> dict[str, Any]:
     )
     if filtros["status"]:
         consulta = consulta.filter(Aluno.status == filtros["status"])
-    consulta = _buscar(consulta, filtros["q"], Aluno.nome, Aluno.email, Instituicao.nome)
+    consulta = buscar(consulta, filtros["q"], Aluno.nome, Aluno.email, Instituicao.nome)
     # Quem espera aprovação vem primeiro.
     em_analise_primeiro = case((Aluno.status == UserStatus.PENDING_APPROVAL, 0), else_=1)
 
@@ -198,7 +203,7 @@ def alunos(gestor_id: str, filtros: dict[str, Any]) -> dict[str, Any]:
             "cadastrado_em": aluno.created_at.isoformat() if aluno.created_at else None,
         }
 
-    return _pagina(consulta.order_by(em_analise_primeiro, Aluno.nome, Aluno.id), filtros, montar)
+    return pagina(consulta.order_by(em_analise_primeiro, Aluno.nome, Aluno.id), filtros, montar)
 
 
 def motoristas(gestor_id: str, filtros: dict[str, Any]) -> dict[str, Any]:
@@ -210,7 +215,7 @@ def motoristas(gestor_id: str, filtros: dict[str, Any]) -> dict[str, Any]:
         Motorista.telefone,
         _contar(Rota.id, Rota.motorista_padrao_id == Motorista.id).label("rotas"),
     ).filter(Motorista.prefeitura_id == prefeitura_id)
-    consulta = _buscar(consulta, filtros["q"], Motorista.nome, Motorista.email)
+    consulta = buscar(consulta, filtros["q"], Motorista.nome, Motorista.email)
 
     def montar(motorista: Any) -> dict[str, Any]:
         return {
@@ -221,7 +226,7 @@ def motoristas(gestor_id: str, filtros: dict[str, Any]) -> dict[str, Any]:
             "rotas": motorista.rotas,
         }
 
-    return _pagina(consulta.order_by(Motorista.nome, Motorista.id), filtros, montar)
+    return pagina(consulta.order_by(Motorista.nome, Motorista.id), filtros, montar)
 
 
 def veiculos(gestor_id: str, filtros: dict[str, Any]) -> dict[str, Any]:
@@ -234,7 +239,7 @@ def veiculos(gestor_id: str, filtros: dict[str, Any]) -> dict[str, Any]:
         Onibus.versao,
         _contar(Rota.id, Rota.veiculo_padrao_id == Onibus.id).label("rotas"),
     ).filter(Onibus.prefeitura_id == prefeitura_id)
-    consulta = _buscar(consulta, filtros["q"], Onibus.placa, Onibus.modelo)
+    consulta = buscar(consulta, filtros["q"], Onibus.placa, Onibus.modelo)
 
     def montar(veiculo: Any) -> dict[str, Any]:
         return {
@@ -246,7 +251,7 @@ def veiculos(gestor_id: str, filtros: dict[str, Any]) -> dict[str, Any]:
             "rotas": veiculo.rotas,
         }
 
-    return _pagina(consulta.order_by(Onibus.placa), filtros, montar)
+    return pagina(consulta.order_by(Onibus.placa), filtros, montar)
 
 
 # ---------- Ocorrências ----------
@@ -282,7 +287,7 @@ def ocorrencias(gestor_id: str, filtros: dict[str, Any]) -> dict[str, Any]:
         consulta = consulta.filter(Ocorrencia.status == filtros["status"])
     if filtros["tipo"]:
         consulta = consulta.filter(Ocorrencia.tipo == filtros["tipo"])
-    consulta = _buscar(consulta, filtros["q"], Ocorrencia.descricao, Rota.nome)
+    consulta = buscar(consulta, filtros["q"], Ocorrencia.descricao, Rota.nome)
     abertas_primeiro = case((Ocorrencia.status == StatusOcorrencia.ABERTA, 0), else_=1)
 
     def montar(ocorrencia: Any) -> dict[str, Any]:
@@ -298,7 +303,7 @@ def ocorrencias(gestor_id: str, filtros: dict[str, Any]) -> dict[str, Any]:
             "rota": ocorrencia.rota,
         }
 
-    return _pagina(
+    return pagina(
         consulta.order_by(abertas_primeiro, Ocorrencia.created_at.desc(), Ocorrencia.id),
         filtros,
         montar,
@@ -313,7 +318,8 @@ def _viagens_do_relatorio(prefeitura_id: Any, filtros: dict[str, Any]) -> Any:
     # Sem motorista, o início é quando o primeiro aluno compartilha, e não a saída do ônibus.
     iniciada = Viagem.inicio_real.isnot(None) & Viagem.motorista_id.isnot(None)
     limite = func.timezone(
-        "America/Sao_Paulo", Viagem.data + HorarioRota.horario_saida + literal(TOLERANCIA_DE_SAIDA)
+        "America/Sao_Paulo",
+        Viagem.data + HorarioRota.horario_saida + literal(tolerancia_de_saida(prefeitura_id)),
     )
     consulta = (
         db.session.query(
@@ -419,4 +425,4 @@ def relatorio_por_rota(gestor_id: str, filtros: dict[str, Any]) -> dict[str, Any
     def montar(linha: Any) -> dict[str, Any]:
         return {"id": str(linha.rota_id), "rota": linha.rota, **_montar_somas(linha)}
 
-    return _pagina(consulta, filtros, montar)
+    return pagina(consulta, filtros, montar)

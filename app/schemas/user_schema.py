@@ -68,6 +68,8 @@ class UserResponseSchema(BaseSchema):
     role = fields.Method("get_role")
     status = fields.String(attribute="status.value")
     signup_completed_at = fields.DateTime(attribute="signup_completed_at")
+    # Só o gestor tem; para os outros papéis sai false.
+    master = fields.Boolean(dump_default=False)
     # Municipality info
     municipio_nome = fields.Method("get_municipio_nome")
     municipio_uf = fields.Method("get_municipio_uf")

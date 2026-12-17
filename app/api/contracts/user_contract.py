@@ -30,6 +30,7 @@ def register_models(api):
             "cpf": fields.String(description="CPF"),
             "role": fields.String(description="Perfil (ALUNO, MOTORISTA, GESTOR)"),
             "status": fields.String(description="Status (PENDING_SIGNUP, ACTIVE, DISABLED)"),
+            "master": fields.Boolean(description="Gestor master (false para os outros papéis)"),
             "signup_completed_at": fields.DateTime(description="Data de conclusão do cadastro"),
             "municipio_nome": fields.String(description="Nome do município (prefeitura)"),
             "municipio_uf": fields.String(description="UF do município"),

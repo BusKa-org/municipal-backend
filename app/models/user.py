@@ -73,6 +73,8 @@ class Gestor(User):
     usuario_id = db.Column(
         UUID(as_uuid=True), db.ForeignKey("usuario.id", ondelete="CASCADE"), primary_key=True
     )
+    # Convida e remove gestores, vê o histórico e muda as configurações da prefeitura.
+    master = db.Column(db.Boolean, nullable=False, default=False, server_default="false")
 
     __mapper_args__ = {
         "polymorphic_identity": UserRole.GESTOR,

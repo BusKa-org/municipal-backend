@@ -18,6 +18,8 @@ from app.core.transaction import transactional, travar_para_edicao
 from app.models.base import db
 from app.models.enum import DiaDaSemana, SentidoViagem, StatusViagem, UserRole
 from app.models.geo import Instituicao, Ponto
+from app.models.gestao import ALTERACAO, CRIACAO, EXCLUSAO
+from app.models.onibus import Onibus
 from app.models.prefeitura import Prefeitura
 from app.models.rota import (
     DiasOperacao,
@@ -30,6 +32,7 @@ from app.models.rota import (
 )
 from app.models.user import User
 from app.models.viagem import Viagem
+from app.services.atividade_service import mudanca, registrar
 from app.services.viagens_service import gerar_viagens_da_rota
 from app.utils import audit_logger, validate_uuid
 
@@ -374,6 +377,7 @@ def create_rota(gestor_id: str, data: dict[str, Any]) -> Rota:
         )
 
         db.session.add(rota)
+        registrar(user, CRIACAO, f"Criou a rota {nome}")
         db.session.flush()
 
         if "pontos" in data:
@@ -462,6 +466,9 @@ def add_ponto(gestor_id: str, rota_id: str, data: dict[str, Any]) -> None:
         travar_para_edicao(Rota, rota.id)
         # Clear existing route points (replacing with new set)
         RotaPonto.query.filter_by(rota_id=rota.id).delete()
+        registrar(
+            user, ALTERACAO, f"Alterou as paradas da rota {rota.nome}", f"{len(pontos)} paradas"
+        )
         db.session.flush()
 
         for p in pontos:
@@ -553,6 +560,12 @@ def add_horario(gestor_id: str, rota_id: str, data: dict[str, Any]) -> HorarioRo
         for dia_str in dias_list:
             novo_dia = DiasOperacao(horario_rota_id=novo_horario.id, dia=DiaDaSemana(dia_str))
             db.session.add(novo_dia)
+        registrar(
+            user,
+            ALTERACAO,
+            f"Incluiu um horário na rota {rota.nome}",
+            f"{str(data.get('horario_saida'))[:5]}, {', '.join(dias_list)}",
+        )
 
     gerar_viagens_da_rota(rota.id)
 
@@ -579,6 +592,26 @@ def get_by_id(user_id: str, rota_id: str) -> Rota:
     rota = _get_rota_para_leitura(user_id, rota_id)
 
     return rota
+
+
+def _registrar_edicao(user: User, rota: Rota, data: dict[str, Any]) -> None:
+    """Uma linha no histórico para cada campo que muda. Chame antes de mudar."""
+    novo_nome = data.get("nome", rota.nome)
+    if novo_nome != rota.nome:
+        registrar(user, ALTERACAO, "Alterou o nome de uma rota", mudanca(rota.nome, novo_nome))
+    for campo, rotulo, modelo, texto in (
+        ("motorista_padrao_id", "motorista", User, "nome"),
+        ("veiculo_padrao_id", "veículo", Onibus, "placa"),
+    ):
+        antes = getattr(rota, campo)
+        depois = data.get(campo, antes)
+        if str(antes or "") == str(depois or ""):
+            continue
+        nomes = []
+        for identificador in (antes, depois):
+            registro = db.session.get(modelo, identificador) if identificador else None
+            nomes.append(getattr(registro, texto) if registro else None)
+        registrar(user, ALTERACAO, f"Alterou o {rotulo} da rota {novo_nome}", mudanca(*nomes))
 
 
 def update_rota(user_id: str, rota_id: str, data: dict[str, Any]) -> Rota:
@@ -636,6 +669,7 @@ def update_rota(user_id: str, rota_id: str, data: dict[str, Any]) -> Rota:
 
     with transactional():
         travar_para_edicao(Rota, rota.id, data.get("versao"))
+        _registrar_edicao(user, rota, data)
         if "nome" in data:
             rota.nome = data.get("nome")
             updated_fields.append("nome")
@@ -724,6 +758,7 @@ def delete_rota(user_id: str, rota_id: str) -> None:
         # Store route name for audit log
         rota_nome = rota.nome
 
+        registrar(user, EXCLUSAO, f"Excluiu a rota {rota_nome}")
         db.session.delete(rota)
 
     audit_logger.log_user_action(

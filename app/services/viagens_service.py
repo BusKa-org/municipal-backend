@@ -22,6 +22,7 @@ from app.extensions import scheduler
 from app.models.base import db
 from app.models.enum import DiaDaSemana, SentidoViagem, StatusViagem, UserRole
 from app.models.geo import Instituicao, Ponto
+from app.models.gestao import ALTERACAO, CRIACAO
 from app.models.rota import (
     DiasOperacao,
     HorarioRota,
@@ -40,6 +41,7 @@ from app.models.viagem import (
     ViagemPonto,
 )
 from app.services import recursos_service
+from app.services.atividade_service import registrar
 from app.services.notificacao_service import NotificacaoService
 from app.tasks.expiracao_tasks import MOTIVO_NAO_REALIZADA
 from app.tasks.viagem_tasks import realizar_auto_checkin
@@ -613,6 +615,13 @@ def gerar_viagem(user_id: str, data_input: dict) -> Viagem:
         db.session.flush()  # ensure nova_viagem.id
 
         _popular_dados_da_viagem(nova_viagem, rota, horario_selecionado)
+        registrar(
+            user,
+            CRIACAO,
+            f"Criou uma viagem da rota {rota.nome}",
+            f"{data_viagem.strftime('%d/%m/%Y')} às "
+            f"{horario_selecionado.horario_saida.strftime('%H:%M')}",
+        )
 
         return nova_viagem
 
@@ -1097,6 +1106,13 @@ def cancelar_viagem(user_id: str, viagem_id: str, motivo: str | None = None) -> 
         alunos_a_avisar = _alunos_da_viagem_a_avisar(viagem)
         data_formatada = viagem.data.strftime("%d/%m/%Y")
         hora_formatada = viagem.horario_rota.horario_saida.strftime("%H:%M")
+        registrar(
+            user,
+            ALTERACAO,
+            f"Cancelou a viagem de {data_formatada} às {hora_formatada}, "
+            f"{viagem.horario_rota.rota.nome}",
+            f"Motivo: {motivo}" if motivo else "",
+        )
         quem = "pelo motorista" if user.role == UserRole.MOTORISTA else "pela prefeitura"
         sufixo_motivo = f" Motivo: {motivo}." if motivo else ""
 
