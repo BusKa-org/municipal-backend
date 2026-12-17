@@ -152,8 +152,8 @@ dev = [
     "bandit>=1.9.4",
     "pip-audit>=2.7.0",
     "types-requests>=2.33.0.20260408",
-    # Transitive via pre-commit, pinned for PYSEC-2026-4011..4014.
-    "virtualenv>=21.14.9",
+    # Transitive via pre-commit, pinned for PYSEC-2026-4011..4014, 4372, 4402.
+    "virtualenv>=21.14.13",
     "pytest-testmon>=2.1",
 ]
 
