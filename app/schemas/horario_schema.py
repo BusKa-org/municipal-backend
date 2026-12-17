@@ -23,7 +23,7 @@ class HorarioResponseSchema(BaseSchema):
     dias = fields.Method("get_dias")
 
     def get_sentido(self, obj):
-        # fields.String sobre o enum devolvia "SentidoViagem.IDA"
+        # fields.String on the enum returned "SentidoViagem.IDA"
         return obj.sentido.value
 
     def get_dias(self, obj):

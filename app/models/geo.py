@@ -37,7 +37,7 @@ class Ponto(PontoMixin, db.Model):
 class Endereco(EnderecoMixin, db.Model):
     __tablename__ = "endereco"
 
-    # Endereço de moradia do aluno, sem ponto: some junto com a conta.
+    # Student's home address, without a point: deleted with the account.
     aluno_id = db.Column(
         UUID(as_uuid=True), db.ForeignKey("aluno.usuario_id", ondelete="CASCADE"), nullable=True
     )

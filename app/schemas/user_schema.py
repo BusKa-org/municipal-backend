@@ -75,7 +75,7 @@ class UserResponseSchema(BaseSchema):
     # Polymorphic fields (may not exist on all User subtypes)
     matricula = fields.String(dump_default=None)
     cnh = fields.String(dump_default=None)
-    # Só Aluno tem endereço de moradia; para os outros papéis sai null.
+    # Only Aluno has a home address; other roles get null.
     endereco = fields.Nested(
         EnderecoMoradiaResponseSchema, attribute="endereco_moradia", dump_default=None
     )

@@ -6,7 +6,7 @@ from app.schemas.validators import validate_optional_cpf, validate_optional_phon
 
 
 class ConviteLoteRequestSchema(BaseSchema):
-    # Cada linha é validada no service, para uma linha ruim não derrubar o lote.
+    # Each row is validated in the service, so one bad row doesn't sink the batch.
     convites = fields.List(
         fields.Dict(),
         required=True,
@@ -58,3 +58,18 @@ class ConviteAceiteRequestSchema(BaseSchema):
         load_default=None, allow_none=True, validate=validate_optional_cpf
     )
     email_responsavel = fields.Email(load_default=None, allow_none=True)
+    # Institutions picked at sign-up (the first is the main one). Without them, the invite's applies.
+    instituicao_ids = fields.List(
+        fields.String(), load_default=None, allow_none=True, validate=validate.Length(max=12)
+    )
+
+
+class ConviteCodigoValidarRequestSchema(BaseSchema):
+    """From the app: the invite's e-mail and PIN instead of the link."""
+
+    email = fields.String(required=True, validate=validate.Length(min=3, max=120))
+    pin = fields.String(required=True, validate=validate.Length(min=1, max=20))
+
+
+class ConviteCodigoAceiteRequestSchema(ConviteAceiteRequestSchema):
+    email = fields.String(required=True, validate=validate.Length(min=3, max=120))

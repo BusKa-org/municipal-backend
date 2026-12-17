@@ -17,11 +17,13 @@ from buska_core.notifications import send_email
 from buska_core.transaction import transactional
 from buska_core.validation import validate_cpf, validate_email, validate_password
 from flask import current_app
+from sqlalchemy import and_, or_
 from sqlalchemy.exc import IntegrityError
 
 from app.core.authz import get_gestor_or_403
 from app.extensions import audit_logger
 from app.models.base import db
+from app.models.convite import ENVIADO as CONVITE_ENVIADO, PENDENTE as CONVITE_PENDENTE, Convite
 from app.models.enum import UserRole, UserStatus
 from app.models.geo import Endereco, Instituicao, Ponto
 from app.models.user import Aluno, Gestor, User
@@ -29,9 +31,6 @@ from app.services.notificacao_service import NotificacaoService
 from app.utils.email_template import LOGO_INLINE, montar_email_html
 
 logger = logging.getLogger(__name__)
-
-
-# ─── Guardian email ────────────────────────────────────────────────────────────
 
 
 def enviar_email_consentimento_responsavel(aluno: Aluno) -> None:
@@ -77,7 +76,7 @@ def enviar_email_consentimento_responsavel(aluno: Aluno) -> None:
 
 
 def preparar_consentimento_responsavel(aluno: Aluno, email_responsavel: str | None) -> None:
-    """Exige o e-mail do responsável e gera o token de consentimento do menor."""
+    """Requires the guardian's e-mail and creates the minor's consent token."""
     if not email_responsavel:
         raise ValidationError(
             "E-mail do responsável é obrigatório para menores de 18 anos",
@@ -85,9 +84,6 @@ def preparar_consentimento_responsavel(aluno: Aluno, email_responsavel: str | No
         )
     aluno.email_responsavel = email_responsavel.strip().lower()
     aluno.guardian_token = secrets.token_urlsafe(32)
-
-
-# ─── Guardian consent ──────────────────────────────────────────────────────────
 
 
 def get_guardian_consent_info(token: str) -> Aluno:
@@ -111,7 +107,7 @@ def record_guardian_consent(token: str) -> Aluno:
     if aluno.guardian_consented_at:
         raise ValidationError("Consentimento já registrado anteriormente")
 
-    # Token expires 7 days after signup
+    # The link is valid for 7 days from sign-up.
     if aluno.created_at:
         expires_at = aluno.created_at + timedelta(days=7)
         if datetime.now(UTC) > expires_at:
@@ -119,11 +115,10 @@ def record_guardian_consent(token: str) -> Aluno:
 
     with transactional(db.session):
         aluno.guardian_consented_at = db.func.now()
-        aluno.guardian_token = None  # single-use
+        aluno.guardian_token = None
         aluno.status = UserStatus.PENDING_APPROVAL
         db.session.flush()
 
-        # Notify the gestor(s) of the prefeitura
         gestores = db.session.query(Gestor).filter_by(prefeitura_id=aluno.prefeitura_id).all()
         for gestor in gestores:
             NotificacaoService._criar_notificacao_interna(
@@ -138,14 +133,31 @@ def record_guardian_consent(token: str) -> Aluno:
     return aluno
 
 
-# ─── Signup ────────────────────────────────────────────────────────────────────
+def _tem_convite_aberto(email: str) -> bool:
+    """A pending invite hasn't been sent yet; a sent one is valid until it expires."""
+    from app.services.convite_service import convite_settings  # circular import at module level
+
+    max_envios = convite_settings().INVITE_SEND_MAX_ATTEMPTS
+    return (
+        db.session.query(Convite.id)
+        .filter(
+            Convite.email == email,
+            or_(
+                # A pending invite out of send attempts never arrives: don't block standalone sign-up.
+                and_(Convite.status == CONVITE_PENDENTE, Convite.envio_tentativas < max_envios),
+                and_(Convite.status == CONVITE_ENVIADO, Convite.expira_em > datetime.now(UTC)),
+            ),
+        )
+        .first()
+        is not None
+    )
 
 
 def auto_cadastro(data: dict[str, Any]) -> Aluno:
     """
-    Aluno se cadastra sozinho.
+    Student signs up on their own.
     - If minor (age < 18), requires email_responsavel; sends guardian consent email.
-    - A prefeitura é inferida através da Instituição escolhida.
+    - The prefeitura is inferred from the chosen Instituição.
 
     Returns: Aluno object
     Raises: NotFoundError, ValidationError, AppError
@@ -164,6 +176,11 @@ def auto_cadastro(data: dict[str, Any]) -> Aluno:
 
     if db.session.query(User).filter(User.email == email).first():
         raise ConflictError("Este e-mail já está cadastrado.", field="email")
+    if _tem_convite_aberto(email):
+        # Invited students finish through the invite: no standalone account and no invite stuck later.
+        raise ConflictError(
+            "Você tem um convite. Use o código que chegou no seu e-mail.", field="convite"
+        )
     if db.session.query(User).filter(User.cpf == cpf_clean).first():
         raise ConflictError("Este CPF já está cadastrado.", field="cpf")
 
@@ -213,10 +230,9 @@ def auto_cadastro(data: dict[str, Any]) -> Aluno:
         )
 
         db.session.add(novo_aluno)
-        db.session.flush()  # get novo_aluno.id before checking is_minor
+        db.session.flush()
 
         if novo_aluno.is_minor:
-            # Status stays PENDING_SIGNUP until guardian consents
             preparar_consentimento_responsavel(novo_aluno, data.get("email_responsavel"))
 
     if novo_aluno.is_minor:
@@ -229,10 +245,10 @@ _CAMPOS_PERFIL = ("nome", "telefone", "matricula", "nome_responsavel", "cpf_resp
 
 
 def _campos_de_endereco(dados_endereco: dict[str, Any]) -> dict[str, Any]:
-    """Mapeia o payload de endereço para as colunas de `Endereco`.
+    """Maps the address payload to the `Endereco` columns.
 
-    Estava escrito duas vezes dentro do `update_me`, uma para o caminho de
-    atualização e outra para o de criação, com os mesmos cinco campos.
+    It used to be written twice inside `update_me`, once for the update path
+    and once for the create path, with the same five fields.
     """
     return {
         "logradouro": dados_endereco.get("logradouro"),
@@ -244,10 +260,10 @@ def _campos_de_endereco(dados_endereco: dict[str, Any]) -> dict[str, Any]:
 
 
 def gravar_endereco_de_moradia(aluno: Aluno, dados: dict[str, Any]) -> None:
-    """Guarda onde o aluno mora, sem coordenadas e sem criar ponto de casa.
+    """Saves where the student lives, without coordinates and without creating a home point.
 
-    shortcut: sem geocodificação, o aluno de convite fica sem ponto_casa_id.
-    Quando houver geocodificação, criar o Ponto aqui e preencher aluno.ponto_casa_id.
+    shortcut: no geocoding, so invited students have no ponto_casa_id.
+    When geocoding exists, create the Ponto here and fill aluno.ponto_casa_id.
     """
     campos = _campos_de_endereco(dados)
     campos["estado"] = dados["estado"].upper()
@@ -256,7 +272,7 @@ def gravar_endereco_de_moradia(aluno: Aluno, dados: dict[str, Any]) -> None:
 
 
 def _atualizar_endereco_moradia(aluno: Aluno, dados: dict[str, Any]) -> None:
-    """Atualiza o endereço de moradia do aluno (Endereco.aluno_id), criando se não existe."""
+    """Updates the student's home address (Endereco.aluno_id), creating it if missing."""
     existente = Endereco.query.filter_by(aluno_id=aluno.id).first()
     if existente is None:
         gravar_endereco_de_moradia(aluno, dados)
@@ -270,7 +286,7 @@ def _atualizar_endereco_moradia(aluno: Aluno, dados: dict[str, Any]) -> None:
 
 
 def _atualizar_endereco_casa(aluno: Aluno, data: dict[str, Any]) -> None:
-    """Atualiza o ponto de casa do aluno, criando-o quando ainda não existe."""
+    """Updates the student's home point, creating it if missing."""
     dados_endereco = data["endereco_casa"]
 
     if not aluno.ponto_casa:
@@ -304,10 +320,10 @@ def _atualizar_endereco_casa(aluno: Aluno, data: dict[str, Any]) -> None:
 
 
 def _finalizar_cadastro_se_completo(aluno: Aluno, data: dict[str, Any], user_id: str) -> None:
-    """Promove o aluno a ACTIVE quando o cadastro tem tudo que o app exige.
+    """Promotes the student to ACTIVE when sign-up has everything the app needs.
 
-    Só vale para maior de idade em PENDING_SIGNUP: menor depende do
-    consentimento do responsável, tratado em `record_guardian_consent`.
+    Only for adults in PENDING_SIGNUP: a minor depends on the guardian's consent,
+    handled in `record_guardian_consent`.
     """
     if aluno.status != UserStatus.PENDING_SIGNUP or aluno.is_minor:
         return
@@ -341,7 +357,7 @@ def _finalizar_cadastro_se_completo(aluno: Aluno, data: dict[str, Any], user_id:
 
 
 def get_me(user_id: str) -> Aluno:
-    """Perfil do próprio aluno.
+    """The student's own profile.
 
     Raises: NotFoundError
     """
@@ -352,7 +368,7 @@ def get_me(user_id: str) -> Aluno:
 
 
 def _trocar_instituicao(aluno: Aluno, instituicao_id: Any) -> None:
-    """Só vale instituição já cadastrada na prefeitura do aluno (a prefeitura dele não muda)."""
+    """Only an institution already registered in the student's prefeitura (which doesn't change)."""
     instituicao = db.session.get(Instituicao, instituicao_id)
     if instituicao is None or instituicao.prefeitura_id != aluno.prefeitura_id:
         raise ValidationError("Instituição não encontrada.", details={"field": "instituicao_id"})
@@ -360,7 +376,7 @@ def _trocar_instituicao(aluno: Aluno, instituicao_id: Any) -> None:
 
 
 def _definir_instituicoes(aluno: Aluno, instituicao_ids: list[Any]) -> None:
-    """A primeira da lista vira a principal e as outras ficam como extras."""
+    """The first in the list becomes the main one; the others are extras."""
     escolhidas: list[Instituicao] = []
     vistos: set[Any] = set()
     for inst_id in instituicao_ids:
@@ -379,7 +395,7 @@ def _definir_instituicoes(aluno: Aluno, instituicao_ids: list[Any]) -> None:
 
 def update_me(user_id: str, data: dict[str, Any]) -> Aluno:
     """
-    Atualiza perfil do aluno.
+    Updates the student's profile.
 
     Returns: Aluno object
     Raises: NotFoundError, ValidationError, AppError
@@ -398,7 +414,7 @@ def update_me(user_id: str, data: dict[str, Any]) -> Aluno:
         elif data.get("instituicao_id"):
             _trocar_instituicao(aluno, data["instituicao_id"])
 
-        # O schema entrega None quando o campo não vem no payload: nada a mudar.
+        # The schema gives None when the field isn't in the payload: nothing to change.
         if data.get("endereco_casa"):
             _atualizar_endereco_casa(aluno, data)
 
@@ -412,7 +428,7 @@ def update_me(user_id: str, data: dict[str, Any]) -> Aluno:
 
 def delete_me(user_id: str) -> None:
     """
-    Aluno se auto-exclui.
+    Student deletes their own account.
 
     Raises: NotFoundError, AppError
     """
@@ -424,19 +440,13 @@ def delete_me(user_id: str) -> None:
     ponto_casa_id = ponto_casa.id if ponto_casa else None
 
     try:
-        # A ordem importa: `aluno.ponto_casa_id` referencia `ponto.id` numa FK
-        # sem ON DELETE, então o ponto só pode sair depois que a linha do aluno
-        # deixar de apontar para ele. Os dependentes do aluno (rota_aluno,
-        # alunos_confirmados, ocorrencia, notificacoes) são ON DELETE CASCADE.
+        # Delete the student before the point: `aluno.ponto_casa_id` is an FK without ON DELETE.
         db.session.delete(aluno)
         db.session.flush()
 
         if ponto_casa is not None:
             try:
-                # Savepoint: o ponto de casa pode ter sido reaproveitado como
-                # parada de rota/viagem (FKs RESTRICT). Nesse caso ele não pode
-                # ser removido — mas isso não pode impedir o aluno de excluir a
-                # própria conta, então abortamos só a remoção do ponto.
+                # A point reused as a stop (FK RESTRICT) stays; the account is deleted anyway.
                 with db.session.begin_nested():
                     db.session.delete(ponto_casa)
             except IntegrityError:
@@ -456,6 +466,15 @@ def delete_me(user_id: str) -> None:
         raise AppError("Erro ao excluir conta", 500) from None
 
 
+def _aluno_da_prefeitura(gestor: User, aluno_id: str) -> Aluno:
+    aluno = db.session.get(Aluno, aluno_id)
+    if not aluno:
+        raise NotFoundError("Aluno não encontrado")
+    if str(aluno.prefeitura_id) != str(gestor.prefeitura_id):
+        raise ForbiddenError("Aluno não pertence à sua prefeitura")
+    return aluno
+
+
 def get_aluno_by_id(gestor_id: str, aluno_id: str) -> Aluno:
     """
     Gestor retrieves full details for a single aluno.
@@ -463,19 +482,12 @@ def get_aluno_by_id(gestor_id: str, aluno_id: str) -> Aluno:
     Raises: ForbiddenError, NotFoundError
     """
     gestor = get_gestor_or_403(gestor_id, "Apenas gestores podem consultar alunos")
-    aluno = db.session.get(Aluno, aluno_id)
-
-    if not aluno:
-        raise NotFoundError("Aluno não encontrado")
-    if str(aluno.prefeitura_id) != str(gestor.prefeitura_id):
-        raise ForbiddenError("Aluno não pertence à sua prefeitura")
-
-    return aluno
+    return _aluno_da_prefeitura(gestor, aluno_id)
 
 
 def list_alunos_gestor(gestor_id: str, status: str | None = None) -> list[Aluno]:
     """
-    Lista alunos da prefeitura (apenas para gestores).
+    Lists the prefeitura's students (gestores only).
     Optionally filter by status (e.g. 'PENDING_APPROVAL').
 
     Returns: List of Aluno objects
@@ -496,18 +508,13 @@ def list_alunos_gestor(gestor_id: str, status: str | None = None) -> list[Aluno]
 
 def aprovar_aluno(gestor_id: str, aluno_id: str) -> Aluno:
     """
-    Gestor aprova um aluno com PENDING_APPROVAL, ativando sua conta.
+    Gestor approves a student in PENDING_APPROVAL, activating their account.
 
     Returns: Aluno object
     Raises: ForbiddenError, NotFoundError, ValidationError
     """
     gestor = get_gestor_or_403(gestor_id, "Apenas gestores podem aprovar alunos")
-    aluno = db.session.get(Aluno, aluno_id)
-
-    if not aluno:
-        raise NotFoundError("Aluno não encontrado")
-    if str(aluno.prefeitura_id) != str(gestor.prefeitura_id):
-        raise ForbiddenError("Aluno não pertence à sua prefeitura")
+    aluno = _aluno_da_prefeitura(gestor, aluno_id)
     if aluno.status != UserStatus.PENDING_APPROVAL:
         raise ValidationError("Aluno não está aguardando aprovação")
 

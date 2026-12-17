@@ -13,7 +13,7 @@ def test_atualizar_localizacao_dispara_notificacao(app):
             patch("app.services.viagens_service.NotificacaoService") as mock_notif,
         ):
 
-            # 1. Arrange: Setup do Motorista e Viagem
+            # 1. Arrange: driver and trip
             mock_user = MagicMock(role=UserRole.MOTORISTA, prefeitura_id="P1")
             mock_viagem = MagicMock(status=StatusViagem.EM_ANDAMENTO, motorista_id=mock_user.id)
             mock_viagem.horario_rota.rota.prefeitura_id = "P1"
@@ -21,7 +21,7 @@ def test_atualizar_localizacao_dispara_notificacao(app):
             mock_viagem.localizacao_solicitada_em = None
             mock_db.session.get.side_effect = [mock_user, mock_viagem]
 
-            # 2. Arrange: Setup do Ponto (Forçamos o aviso_aproximacao_enviado como FALSE)
+            # 2. Arrange: the stop (aviso_aproximacao_enviado forced to FALSE)
             mock_ponto_geo = MagicMock(latitude=-23.5, longitude=-46.6, apelido="Ponto Teste")
             mock_ponto_geo.id = "p-UUID"
 
@@ -65,7 +65,7 @@ def test_atualizar_localizacao_dispara_notificacao(app):
 
 
 def test_gerar_viagens_periodo_sobrevive_a_um_dia_com_falha():
-    """Uma falha no dia 3 não pode abortar os 11 dias restantes em silêncio."""
+    """A failure on day 3 must not silently abort the remaining 11 days."""
     with patch("app.services.viagens_service.gerar_viagens_em_lote") as mock_lote:
         mock_lote.side_effect = [
             {"viagens_criadas": 1},

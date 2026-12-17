@@ -43,7 +43,7 @@ def _instituicao(
     codigo_externo=None,
     com_ponto=True,
 ):
-    """Instituicao válida. O serviço não consegue criar uma."""
+    """A valid Instituicao. The service can't create one."""
     ponto = None
     if com_ponto:
         ponto = Ponto(
@@ -96,8 +96,8 @@ def test_create_instituicao_motorista_403(_db, motorista):
 
 
 def test_create_instituicao_usuario_inexistente_403(_db):
-    # Usuário ausente cai no mesmo ramo do papel errado e recebe 403, enquanto
-    # `list_all` e `get_by_id` devolvem 404 no mesmo cenário.
+    # A missing user falls into the wrong-role branch and gets 403, while `list_all` and
+    # `get_by_id` return 404 in the same scenario.
     with pytest.raises(ForbiddenError) as exc:
         create_instituicao(str(uuid.uuid4()), {"nome": "X", "endereco": _ENDERECO})
 
@@ -112,17 +112,16 @@ def test_create_instituicao_sem_endereco_400(_db, gestor):
 
 
 def test_create_instituicao_o_proprio_tipo_padrao_do_servico_e_invalido(_db, gestor):
-    """
-    CARACTERIZAÇÃO DE FALHA CONHECIDA (não corrigida aqui).
+    """KNOWN BUG CHARACTERIZATION (not fixed here).
 
-    O serviço usa `data.get("tipo", "ESCOLA_PUBLICA")` e depois
-    `TipoInstituicao(tipo_str)`. O construtor do Enum resolve por **valor**, e
-    o valor do membro é `"Escola Pública"`, não `"ESCOLA_PUBLICA"`. O padrão
-    do próprio serviço levanta `ValueError` antes de encostar no banco.
+    The service uses `data.get("tipo", "ESCOLA_PUBLICA")` and then
+    `TipoInstituicao(tipo_str)`. The Enum constructor resolves by **value**, and the
+    member's value is `"Escola Pública"`, not `"ESCOLA_PUBLICA"`. The service's own
+    default raises `ValueError` before touching the database.
 
-    Com o `transactional()` o `ValueError` sobe cru em vez de virar `AppError`
-    500 com o texto embutido. O status para o cliente segue 500, agora pelo
-    handler genérico.
+    With `transactional()` the `ValueError` propagates raw instead of becoming an
+    `AppError` 500 with the text inside. The client still gets 500, now from the
+    generic handler.
     """
     with pytest.raises(ValueError, match="not a valid TipoInstituicao"):
         create_instituicao(
@@ -132,18 +131,16 @@ def test_create_instituicao_o_proprio_tipo_padrao_do_servico_e_invalido(_db, ges
 
 
 def test_create_instituicao_com_o_tipo_certo_ainda_viola_not_null(_db, gestor):
-    """
-    CARACTERIZAÇÃO DE FALHA CONHECIDA (não corrigida aqui).
+    """KNOWN BUG CHARACTERIZATION (not fixed here).
 
-    Passando o valor que o Enum aceita, a função avança e morre no commit. O
-    `Instituicao(...)` do serviço passa só `nome`, `cnpj`, `tipo` e
-    `ponto_id`, mas `fonte`, `codigo_externo`, `uf` e `prefeitura_id` são
-    `nullable=False`. Não existe payload que faça esta função ter sucesso.
+    With the value the Enum accepts, the function goes further and dies on commit. The
+    service's `Instituicao(...)` only passes `nome`, `cnpj`, `tipo` and `ponto_id`, but
+    `fonte`, `codigo_externo`, `uf` and `prefeitura_id` are `nullable=False`. No payload
+    makes this function succeed.
 
-    A violação de NOT NULL é `IntegrityError`, então o `transactional()` a
-    mapeia para `ConflictError` 409. O 409 é semanticamente errado, porque a
-    causa é um defeito do servidor e não um conflito do cliente. Some quando
-    esse defeito de schema for corrigido, que é a correção de verdade.
+    The NOT NULL violation is an `IntegrityError`, so `transactional()` maps it to
+    `ConflictError` 409. The 409 is semantically wrong: the cause is a server bug, not a
+    client conflict. It goes away when that schema bug is fixed, which is the real fix.
     """
     with pytest.raises(ConflictError) as exc:
         create_instituicao(
@@ -155,8 +152,8 @@ def test_create_instituicao_com_o_tipo_certo_ainda_viola_not_null(_db, gestor):
 
 
 def test_create_instituicao_nao_vaza_texto_do_driver(_db, gestor):
-    """Corrigido: a resposta não carrega mais o SQL nem o nome da coluna
-    que violou NOT NULL, só a mensagem fixa do `transactional()`."""
+    """Fixed: the response no longer carries the SQL or the name of the column that
+    violated NOT NULL, only `transactional()`'s fixed message."""
     with pytest.raises(ConflictError) as exc:
         create_instituicao(
             str(gestor.user.id),
@@ -168,8 +165,8 @@ def test_create_instituicao_nao_vaza_texto_do_driver(_db, gestor):
 
 
 def test_create_instituicao_tipo_invalido_sobe_como_value_error(_db, gestor):
-    # Tipo inválido é entrada do cliente e caberia 400. Continua virando 500,
-    # agora pelo handler genérico em vez do `except Exception` do serviço.
+    # An invalid type is client input and would deserve a 400. It still becomes a 500,
+    # now from the generic handler instead of the service's `except Exception`.
     with pytest.raises(ValueError, match="not a valid TipoInstituicao"):
         create_instituicao(
             str(gestor.user.id),
@@ -178,8 +175,8 @@ def test_create_instituicao_tipo_invalido_sobe_como_value_error(_db, gestor):
 
 
 def test_create_instituicao_faz_rollback_e_nao_deixa_ponto_orfao(_db, gestor):
-    # O Ponto é criado e recebe flush antes do Instituicao. Como o commit
-    # falha, o rollback do `except` desfaz o Ponto também.
+    # The Ponto is created and flushed before the Instituicao. Since the commit fails,
+    # the `except` rollback undoes the Ponto too.
     antes = Ponto.query.count()
 
     with pytest.raises(ConflictError):
@@ -217,8 +214,8 @@ def test_list_all_usuario_inexistente_404(_db):
 
 
 def test_list_all_nao_exige_papel_de_gestor(_db, aluno, prefeitura):
-    # O parâmetro se chama `gestor_id`, mas não há gate de papel: qualquer
-    # usuário autenticado lista as instituições da própria prefeitura.
+    # The parameter is called `gestor_id`, but there is no role gate: any authenticated
+    # user lists their own prefeitura's institutions.
     inst = _instituicao(_db, prefeitura.id)
 
     assert [i.id for i in list_all(str(aluno.user.id))] == [inst.id]
@@ -232,8 +229,8 @@ def test_list_all_sem_instituicoes_devolve_lista_vazia(_db, gestor):
 
 
 def test_list_all_public_sem_filtro_lista_todas_as_prefeituras(_db, prefeitura, other_prefeitura):
-    # Endpoint público de cadastro: não recebe usuário e por isso não isola
-    # por prefeitura, de propósito.
+    # Public sign-up endpoint: takes no user and so doesn't isolate by prefeitura, on
+    # purpose.
     a = _instituicao(_db, prefeitura.id, nome="Alfa")
     b = _instituicao(_db, other_prefeitura.id, nome="Beta")
 
@@ -300,8 +297,8 @@ def test_list_all_public_busca_sem_resultado_devolve_vazio(_db, prefeitura):
 
 
 def test_list_all_public_ignora_instituicao_sem_prefeitura_valida(_db, prefeitura):
-    # O `join(Prefeitura)` é inner: instituição sem prefeitura casada some da
-    # listagem pública em vez de aparecer sem o dado.
+    # The `join(Prefeitura)` is inner: an institution without a matching prefeitura
+    # disappears from the public listing instead of showing up without the data.
     _instituicao(_db, prefeitura.id, nome="Com prefeitura")
 
     assert len(list_all_public({})) == 1
@@ -350,14 +347,13 @@ def test_get_by_id_nao_exige_papel_de_gestor(_db, aluno, prefeitura):
 def test_list_all_e_get_by_id_usam_fontes_de_tenant_diferentes(
     _db, gestor, prefeitura, other_prefeitura
 ):
-    """
-    CARACTERIZAÇÃO DE FALHA CONHECIDA (não corrigida aqui).
+    """KNOWN BUG CHARACTERIZATION (not fixed here).
 
-    `list_all` filtra por `Instituicao.prefeitura_id`. `get_by_id` e
-    `delete_instituicao` checam `inst.ponto.prefeitura_id`. São duas fontes de
-    verdade para o mesmo tenant, e nada garante que concordem. Com uma
-    instituição registrada na prefeitura do gestor mas apontando para um ponto
-    da outra, ela aparece na listagem e dá 403 na leitura individual.
+    `list_all` filters by `Instituicao.prefeitura_id`. `get_by_id` and
+    `delete_instituicao` check `inst.ponto.prefeitura_id`. Two sources of truth for the
+    same tenant, and nothing makes them agree. An institution registered in the
+    gestor's prefeitura but pointing to the other's point shows in the listing and
+    gives 403 on the single read.
     """
     inst = _instituicao(_db, prefeitura.id, com_ponto=False)
     ponto_alheio = Ponto(
@@ -375,12 +371,11 @@ def test_list_all_e_get_by_id_usam_fontes_de_tenant_diferentes(
 
 
 def test_get_by_id_instituicao_sem_ponto_estoura_attribute_error(_db, gestor, prefeitura):
-    """
-    CARACTERIZAÇÃO DE FALHA CONHECIDA (não corrigida aqui).
+    """KNOWN BUG CHARACTERIZATION (not fixed here).
 
-    `ponto_id` é `nullable=True`, mas o guarda faz `inst.ponto.prefeitura_id`
-    sem checar. Instituição sem ponto vira `AttributeError` e 500 genérico,
-    onde 404 ou 403 caberiam.
+    `ponto_id` is `nullable=True`, but the guard does `inst.ponto.prefeitura_id` without
+    checking. An institution without a point becomes an `AttributeError` and a generic
+    500, where 404 or 403 would fit.
     """
     inst = _instituicao(_db, prefeitura.id, com_ponto=False)
 
@@ -402,8 +397,8 @@ def test_delete_instituicao_remove_instituicao_e_ponto(_db, gestor, prefeitura):
 
 
 def test_delete_instituicao_apaga_o_ponto_para_remover_a_instituicao(_db, gestor, prefeitura):
-    # O serviço faz `db.session.delete(inst.ponto)`, não `delete(inst)`. Quem
-    # remove a instituição é o ON DELETE CASCADE da FK `ponto_id`.
+    # The service does `db.session.delete(inst.ponto)`, not `delete(inst)`. The
+    # institution is removed by the `ponto_id` FK's ON DELETE CASCADE.
     inst = _instituicao(_db, prefeitura.id)
 
     delete_instituicao(str(gestor.user.id), str(inst.id))
@@ -450,8 +445,8 @@ def test_delete_instituicao_cross_tenant_403(_db, gestor, other_prefeitura):
 def test_delete_instituicao_erro_no_commit_nao_vaza_texto_do_driver(
     _db, gestor, prefeitura, monkeypatch
 ):
-    """Corrigido: a falha do commit sobe crua e o handler genérico
-    responde 500 "Erro interno do servidor", sem o texto do driver."""
+    """Fixed: the commit failure propagates raw and the generic handler answers
+    500 "Erro interno do servidor", without the driver's text."""
     from app.services import instituicao_service
 
     inst = _instituicao(_db, prefeitura.id)

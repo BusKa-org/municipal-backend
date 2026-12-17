@@ -1,4 +1,4 @@
-"""Trocar a senha logado: senha atual, regras da senha nova, trava, sessões antigas e aviso."""
+"""Changing the password while logged in: current password, new-password rules, lockout, old sessions and notice."""
 
 import time
 from datetime import UTC, datetime, timedelta
@@ -17,7 +17,7 @@ NOVA = "cavalo-lilas-tijolo-87"
 
 @pytest.fixture(autouse=True)
 def sem_rede():
-    """Nenhum teste daqui consulta a internet nem manda e-mail de verdade."""
+    """No test here reaches the internet or sends a real e-mail."""
     with (
         patch("buska_core.auth.passwords.is_password_breached", return_value=False) as vazada,
         patch("app.services.auth_service.send_email") as email,
@@ -67,7 +67,7 @@ def test_cinco_erros_seguidos_travam_a_troca_ate_com_a_senha_certa(aluno, _db):
     for _ in range(5):
         assert _trocar(aluno, atual="errada-errada").status_code == 400
 
-    travada = _trocar(aluno)  # senha atual certa, mas já travou
+    travada = _trocar(aluno)  # current password is right, but it's already locked
     assert travada.status_code == 429
 
     usuario = _db.session.get(User, aluno.user.id)
@@ -125,7 +125,7 @@ def test_sem_token_nao_troca(client):
 def test_sessao_antiga_deixa_de_valer_e_o_token_novo_vale(client, app, aluno):
     with app.app_context():
         antigo = create_access_token(identity=str(aluno.user.id))
-    time.sleep(1.1)  # o token novo precisa nascer em outro segundo
+    time.sleep(1.1)  # the new token must be issued in a different second
 
     novo = _trocar(aluno).get_json()["token"]
 

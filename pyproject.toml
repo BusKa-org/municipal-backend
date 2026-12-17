@@ -5,8 +5,7 @@ description = "Backend API for BusKá - School Bus Management System"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
-    "buska-core[firebase,scheduler]>=0.4.1",
-    "flasgger>=0.9.7.1",
+    "buska-core[firebase,scheduler]>=0.5.0",
     "flask>=3.1.2",
     "flask-cors>=6.0.1",
     "flask-jwt-extended>=4.7.1",
@@ -35,7 +34,7 @@ dependencies = [
 # buska-core isn't on any index: `make fetch-buska-core` puts the wheel in vendor/.
 # Bump this filename together with .buska-core-version.
 [tool.uv.sources]
-buska-core = { path = "vendor/buska_core-0.4.1-py3-none-any.whl" }
+buska-core = { path = "vendor/buska_core-0.5.0-py3-none-any.whl" }
 
 # ==========================================
 # Tool Configurations
@@ -155,6 +154,7 @@ dev = [
     "types-requests>=2.33.0.20260408",
     # Transitive via pre-commit, pinned for PYSEC-2026-4011..4014.
     "virtualenv>=21.14.5",
+    "pytest-testmon>=2.1",
 ]
 
 [tool.setuptools]

@@ -45,6 +45,9 @@ class RotaCreateRequestSchema(BaseSchema):
     nome = fields.String(required=True)
     motorista_padrao_id = fields.String(load_default=None)
     veiculo_padrao_id = fields.String(load_default=None)
+    duracao_estimada_minutos = fields.Integer(
+        load_default=None, allow_none=True, validate=validate.Range(min=1, max=1440)
+    )
     pontos = fields.List(fields.Nested(RotaPontoAddRequestSchema), load_default=[])
     horarios = fields.List(fields.Nested(RotaHorarioCreateRequestSchema), load_default=[])
 
@@ -59,6 +62,9 @@ class RotaUpdateRequestSchema(BaseSchema):
     nome = fields.String()
     motorista_padrao_id = fields.String(allow_none=True)
     veiculo_padrao_id = fields.String(allow_none=True)
+    duracao_estimada_minutos = fields.Integer(
+        allow_none=True, validate=validate.Range(min=1, max=1440)
+    )
 
 
 class RotaInscricaoRequestSchema(BaseSchema):
@@ -87,6 +93,7 @@ class RotaResponseSchema(BaseSchema):
     prefeitura_id = fields.String()
     municipio_nome = fields.Method("get_municipio_nome")
     municipio_uf = fields.Method("get_municipio_uf")
+    duracao_estimada_minutos = fields.Integer()
 
     def get_motorista_id(self, obj):
         return str(obj.motorista_padrao_id) if obj.motorista_padrao_id else None
@@ -118,9 +125,9 @@ class RotaDetailResponseSchema(RotaResponseSchema):
 
 
 class RotaListQuerySchema(BaseSchema):
-    """GET /rotas/?limit=..&offset=..&q=..&uf=..&incluir_outras=true (tudo opcional)."""
+    """GET /rotas/?limit=..&offset=..&q=..&uf=..&incluir_outras=true (all optional)."""
 
-    # Padrão 100 (o máximo): as telas do gestor ainda listam tudo de uma vez.
+    # Default 100 (the max): the gestor screens still list everything at once.
     limit = fields.Integer(load_default=100, validate=validate.Range(min=1, max=100))
     offset = fields.Integer(load_default=0, validate=validate.Range(min=0))
     q = fields.String(load_default="", validate=validate.Length(max=100))
@@ -129,7 +136,7 @@ class RotaListQuerySchema(BaseSchema):
 
 
 class AberturaMunicipalRequestSchema(BaseSchema):
-    """PATCH /rotas/abertura-municipal: o gestor liga ou desliga alunos de outras prefeituras."""
+    """PATCH /rotas/abertura-municipal: the gestor turns students from other prefeituras on or off."""
 
     aceita_alunos_de_fora = fields.Boolean(required=True)
 

@@ -13,7 +13,7 @@ logger = logging.getLogger(__name__)
 
 
 def obter_progresso_viagem(gestor_id: str, viagem_id: str) -> list[dict]:
-    """Retorna os pontos pelos quais o motorista já passou, em ordem cronológica."""
+    """Returns the stops the driver has already passed, in chronological order."""
 
     gestor = get_gestor_or_403(gestor_id, "Apenas gestores podem auditar o trajeto de viagens")
 
@@ -47,7 +47,7 @@ def obter_progresso_viagem(gestor_id: str, viagem_id: str) -> list[dict]:
 
 
 def relatorio_periodo_gestor(gestor_id: str, data_inicio: str, data_fim: str) -> dict:
-    """Gera inteligência de negócio agregada para o painel web do Gestor."""
+    """Builds the aggregated report for the gestor's web dashboard."""
     gestor = get_gestor_or_403(
         gestor_id, "Apenas gestores podem visualizar relatórios operacionais"
     )
@@ -94,7 +94,7 @@ def relatorio_periodo_gestor(gestor_id: str, data_inicio: str, data_fim: str) ->
                 Viagem.data >= data_inicio,
                 Viagem.data <= data_fim,
                 Viagem.status == StatusViagem.FINALIZADA,
-                # Sem registro no app não há embarque medido: não entra na conta de vagas.
+                # Without an app record there's no measured boarding: it doesn't count toward capacity.
                 Viagem.realizada_sem_app.is_(False),
             )
             .first()
@@ -120,7 +120,7 @@ def relatorio_periodo_gestor(gestor_id: str, data_inicio: str, data_fim: str) ->
 
 
 def obter_telemetria_viagem(gestor_id: str, viagem_id: str) -> list[dict]:
-    """Retorna o rastro de GPS (telemetria) de uma viagem em ordem cronológica."""
+    """Returns a trip's GPS trail (telemetry) in chronological order."""
 
     gestor = get_gestor_or_403(gestor_id, "Apenas gestores podem auditar a telemetria de viagens")
 

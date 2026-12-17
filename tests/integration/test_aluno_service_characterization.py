@@ -19,6 +19,7 @@ from buska_core.exceptions import (
     ValidationError,
 )
 
+from app.models.convite import PENDENTE, Convite
 from app.models.enum import TipoInstituicao, UserStatus
 from app.models.geo import Endereco, Instituicao, Ponto
 from app.models.rota import RotaPonto
@@ -144,15 +145,14 @@ def test_auto_cadastro_persiste_cpf_e_email_crus(_db, instituicao):
     assert aluno.cpf == formatted  # stored raw, NOT digits-only
     assert aluno.email == "A@Buska.TEST"  # stored raw, NOT lowercased
 
-    # Same CPF again: o guard de aplicação continua errando o alvo, porque
-    # compara contra a forma só com dígitos. A colisão segue sendo pega apenas
-    # pela UNIQUE do banco. O que mudou no R7i é o status: o `transactional()`
-    # mapeia `IntegrityError` para `ConflictError` 409, que é o código que a
-    # função pretendia devolver desde sempre.
+    # Same CPF again: the app-level guard still misses, because it compares against the
+    # digits-only form. The collision is still caught only by the database UNIQUE. What R7i
+    # changed is the status: `transactional()` maps `IntegrityError` to `ConflictError` 409,
+    # the code the function always meant to return.
     #
-    # A causa raiz continua aberta no B49: `auto_cadastro` grava o CPF cru e o
-    # `user_service` grava só os dígitos, então as duas rotas de cadastro
-    # divergem e a mensagem 409 é genérica em vez de nomear o campo.
+    # The root cause is still open in B49: `auto_cadastro` stores the raw CPF and
+    # `user_service` stores digits only, so the two sign-up paths diverge and the 409
+    # message is generic instead of naming the field.
     with pytest.raises(ConflictError) as exc:
         auto_cadastro(
             signup_payload(
@@ -169,6 +169,38 @@ def test_auto_cadastro_instituicao_inexistente(_db):
     with pytest.raises(NotFoundError) as exc:
         auto_cadastro(signup_payload(instituicao_id=str(uuid.uuid4())))
     assert "Instituição não encontrada" in exc.value.message
+
+
+def test_auto_cadastro_de_email_convidado_manda_usar_o_convite(_db, instituicao, prefeitura):
+    _db.session.add(
+        Convite(prefeitura_id=prefeitura.id, nome="Ana", email="ana@exemplo.test", status=PENDENTE)
+    )
+    _db.session.commit()
+
+    with pytest.raises(ConflictError) as exc:
+        auto_cadastro(signup_payload(instituicao_id=str(instituicao.id), email="Ana@Exemplo.test"))
+
+    assert exc.value.field == "convite"
+    assert Aluno.query.filter_by(email="ana@exemplo.test").first() is None
+
+
+def test_auto_cadastro_ignora_convite_que_esgotou_os_envios(_db, instituicao, prefeitura):
+    _db.session.add(
+        Convite(
+            prefeitura_id=prefeitura.id,
+            nome="Ana",
+            email="ana@exemplo.test",
+            status=PENDENTE,
+            envio_tentativas=99,
+        )
+    )
+    _db.session.commit()
+
+    aluno = auto_cadastro(
+        signup_payload(instituicao_id=str(instituicao.id), email="ana@exemplo.test")
+    )
+
+    assert aluno.email == "ana@exemplo.test"
 
 
 def test_auto_cadastro_email_duplicado(_db, instituicao, aluno):
@@ -505,14 +537,14 @@ def test_delete_me_com_ponto_casa(_db, instituicao):
     delete_me(str(aluno_id))
 
     assert _db.session.get(Aluno, aluno_id) is None
-    # o ponto de casa (e o endereço pendurado nele) saem junto
+    # the home point (and the address hanging from it) go too
     assert _db.session.get(Ponto, ponto_id) is None
     assert Endereco.query.filter_by(ponto_id=ponto_id).first() is None
 
 
 def test_delete_me_mantem_ponto_casa_usado_por_rota(_db, instituicao, rota):
-    """O ponto de casa pode ter virado parada de uma rota (rota_ponto tem FK
-    RESTRICT). A conta ainda assim precisa ser excluída — só o ponto fica."""
+    """The home point may have become a route stop (rota_ponto has an FK RESTRICT). The
+    account must still be deleted; only the point stays."""
     aluno = auto_cadastro(signup_payload(instituicao_id=str(instituicao.id)))
     aluno_id, ponto_id = aluno.id, aluno.ponto_casa_id
 
@@ -580,9 +612,9 @@ def test_list_alunos_gestor_filtro_status_valido(_db, gestor, aluno_ativo, aluno
 
 
 def test_list_alunos_gestor_status_invalido_levanta_erro(_db, gestor, aluno, aluno_pending):
-    """Corrigido pelo PR #42: um status desconhecido agora levanta
-    ``ValidationError`` em vez de ser engolido e a listagem cair pra sem
-    filtro."""
+    """Fixed by PR #42: an unknown status now raises ``ValidationError`` instead of being
+    swallowed and the listing falling back to no filter.
+    """
     with pytest.raises(ValidationError):
         list_alunos_gestor(str(gestor.user.id), status="NAO_EXISTE")
 

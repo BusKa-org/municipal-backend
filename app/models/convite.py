@@ -13,14 +13,32 @@ from .base import db
 
 STATUS_DO_CONVITE = CONVITE_STATUS
 
+# Routes besides the main one that the student joins on accept: each route has one driver,
+# so someone who rides at times with different drivers needs several.
+convite_rota_extra = db.Table(
+    "convite_rota_extra",
+    db.Column(
+        "convite_id",
+        UUID(as_uuid=True),
+        db.ForeignKey("convite.id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    db.Column(
+        "rota_id",
+        UUID(as_uuid=True),
+        db.ForeignKey("rota.id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+)
+
 
 class Convite(ConviteMixin, db.Model):
-    """Convite para o aluno concluir o próprio cadastro. Token e PIN só existem em hash."""
+    """Invite for the student to finish their own sign-up. Token and PIN are stored only as hashes."""
 
     __tablename__ = "convite"
     __table_args__ = (
         db.Index("idx_convite_prefeitura_status", "prefeitura_id", "status"),
-        # Um convite em aberto por e-mail e prefeitura.
+        # One open invite per e-mail and prefeitura.
         db.Index(
             "uq_convite_aberto_por_email",
             "prefeitura_id",
@@ -35,7 +53,7 @@ class Convite(ConviteMixin, db.Model):
     )
     criado_por_id = db.Column(UUID(as_uuid=True), db.ForeignKey("usuario.id", ondelete="SET NULL"))
 
-    # Pré-cadastro feito pelo gestor
+    # Pre-registration done by the gestor
     telefone = db.Column(db.String(20))
     ponto_id = db.Column(UUID(as_uuid=True), db.ForeignKey("ponto.id", ondelete="SET NULL"))
     instituicao_id = db.Column(
@@ -43,9 +61,20 @@ class Convite(ConviteMixin, db.Model):
     )
     rota_id = db.Column(UUID(as_uuid=True), db.ForeignKey("rota.id", ondelete="SET NULL"))
 
+    # PIN checked with the e-mail only, for sign-up in the app (core requires the link token).
+    pin_hash_app = db.Column(db.String(64))
+    # Separate counter: someone who only knows the e-mail can't lock the student's link.
+    pin_tentativas_app = db.Column(db.Integer, nullable=False, default=0, server_default="0")
     termos_versao = db.Column(db.String(20))
     aluno_id = db.Column(UUID(as_uuid=True), db.ForeignKey("aluno.usuario_id", ondelete="SET NULL"))
 
     ponto = db.relationship("Ponto")
     instituicao = db.relationship("Instituicao")
     rota = db.relationship("Rota")
+    rotas_extras = db.relationship("Rota", secondary=convite_rota_extra)
+
+    @property
+    def rotas(self) -> list:
+        """All routes of the invite, main one first."""
+        rotas = [self.rota] if self.rota else []
+        return rotas + [r for r in self.rotas_extras if r is not self.rota]

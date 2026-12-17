@@ -1,4 +1,4 @@
-"""Testes de integração para as tarefas agendadas (cron jobs) no banco real."""
+"""Integration tests for the scheduled tasks (cron jobs) on the real database."""
 
 from datetime import date, datetime, time, timedelta
 from unittest.mock import MagicMock, patch
@@ -11,9 +11,7 @@ from app.tasks.notificacao_tasks import verificar_viagens_24h
 
 
 def test_integracao_job_24h_banco_real(app, _db, prefeitura):
-    """
-    Verifica se a task roda sem erros no banco real e altera o status da viagem.
-    """
+    """The task runs without errors on the real database and changes the trip status."""
     with app.app_context():
         motorista = Motorista(
             prefeitura_id=prefeitura.id,
@@ -64,7 +62,7 @@ def test_integracao_job_24h_banco_real(app, _db, prefeitura):
             mock_aluno.receber_notificacoes = True
             mock_get.return_value = mock_aluno
 
-            # Saída amanhã às 6h30: com 9 horas de antecedência cai dentro da janela de 10 horas.
+            # Departure tomorrow at 6:30: 9 hours ahead falls inside the 10-hour window.
             verificar_viagens_24h(agora=datetime.combine(amanha, time(6, 30)) - timedelta(hours=9))
 
         _db.session.refresh(viagem)

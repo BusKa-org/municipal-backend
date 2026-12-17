@@ -9,7 +9,7 @@ logger = logging.getLogger(__name__)
 
 
 def job_gerar_viagens_semanais():
-    """Job diário que mantém a agenda dos próximos 14 dias preenchida."""
+    """Daily job that keeps the next 14 days of the agenda filled."""
     app = scheduler.app
     if not app:
         logger.error("Erro fatal: Instância do Flask (app) não encontrada no Scheduler.")
@@ -26,7 +26,7 @@ def job_gerar_viagens_semanais():
 
         total = 0
         for gestor in gestores:
-            # Um gestor com problema não pode derrubar a agenda das outras prefeituras.
+            # One failing gestor must not break the agenda of the other prefeituras.
             try:
                 total += gerar_viagens_periodo(gestor_id=str(gestor.id), dias_futuros=14)
             except Exception as e:

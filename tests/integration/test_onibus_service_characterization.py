@@ -64,7 +64,7 @@ def test_list_all_nao_vaza_onibus_de_outra_prefeitura(_db, gestor, other_prefeit
 
 
 def test_list_all_nao_exige_papel_aluno_lista_a_frota(_db, aluno, onibus):
-    # Nenhum gate de papel: ALUNO enxerga a frota da própria prefeitura.
+    # No role gate: an ALUNO sees their own prefeitura's fleet.
     resultado = list_all(str(aluno.user.id))
 
     assert [o.id for o in resultado] == [onibus.id]
@@ -79,10 +79,9 @@ def test_list_all_usuario_inexistente_404(_db):
 
 
 def test_list_all_nao_valida_formato_de_uuid(_db):
-    # CARACTERIZAÇÃO DE FALHA CONHECIDA (não corrigida aqui)
-    # `User.query.get` chama o banco com o texto cru. O Postgres levanta
-    # DataError e vira 500 genérico. Deveria virar 404 como qualquer outro
-    # usuário inexistente.
+    # KNOWN BUG CHARACTERIZATION (not fixed here)
+    # `User.query.get` hits the database with the raw text. Postgres raises DataError
+    # and it becomes a generic 500. It should be a 404 like any other missing user.
     with pytest.raises(DataError):
         list_all("nao-e-uuid")
 
@@ -97,7 +96,7 @@ def test_get_by_id_gestor_recebe_onibus_da_propria_prefeitura(_db, gestor, onibu
 
 
 def test_get_by_id_nao_exige_papel_aluno_le_a_frota(_db, aluno, onibus):
-    # Nenhum gate de papel na leitura individual.
+    # No role gate on the single read.
     resultado = get_by_id(str(aluno.user.id), str(onibus.id))
 
     assert resultado.id == onibus.id
@@ -130,8 +129,8 @@ def test_get_by_id_cross_tenant_403(_db, gestor, other_prefeitura):
 
 
 def test_get_by_id_nao_valida_formato_de_uuid_do_onibus(_db, gestor):
-    # CARACTERIZAÇÃO DE FALHA CONHECIDA (não corrigida aqui)
-    # Mesmo caso do `list_all`: id malformado vira DataError e 500.
+    # KNOWN BUG CHARACTERIZATION (not fixed here)
+    # Same case as `list_all`: a malformed id becomes DataError and 500.
     with pytest.raises(DataError):
         get_by_id(str(gestor.user.id), "nao-e-uuid")
 
@@ -169,9 +168,9 @@ def test_create_onibus_motorista_403(_db, motorista):
 
 
 def test_create_onibus_usuario_inexistente_403(_db):
-    # CARACTERIZAÇÃO DE DIVERGÊNCIA (não corrigida aqui)
-    # Usuário que não existe cai no mesmo ramo do papel errado e recebe 403,
-    # enquanto `list_all` e `get_by_id` devolvem 404 no mesmo cenário.
+    # DIVERGENCE CHARACTERIZATION (not fixed here)
+    # A missing user falls into the wrong-role branch and gets 403, while `list_all`
+    # and `get_by_id` return 404 in the same scenario.
     with pytest.raises(ForbiddenError) as exc:
         create_onibus(str(uuid.uuid4()), {"placa": "ABC1D23", "capacidade": 10})
 
@@ -202,9 +201,9 @@ def test_create_onibus_sem_capacidade_400(_db, gestor):
 
 
 def test_create_onibus_capacidade_zero_cai_na_mensagem_de_obrigatorio(_db, gestor):
-    # CARACTERIZAÇÃO DE DIVERGÊNCIA (não corrigida aqui)
-    # O teste é `not capacidade`, então 0 é tratado como campo ausente e a
-    # mensagem fala em obrigatoriedade em vez de valor inválido.
+    # DIVERGENCE CHARACTERIZATION (not fixed here)
+    # The check is `not capacidade`, so 0 counts as missing and the message talks about
+    # a required field instead of an invalid value.
     with pytest.raises(ValidationError) as exc:
         create_onibus(str(gestor.user.id), {"placa": "ABC1D23", "capacidade": 0})
 
@@ -212,18 +211,18 @@ def test_create_onibus_capacidade_zero_cai_na_mensagem_de_obrigatorio(_db, gesto
 
 
 def test_create_onibus_aceita_capacidade_negativa(_db, gestor):
-    # CARACTERIZAÇÃO DE FALHA CONHECIDA (não corrigida aqui)
-    # `create` não valida o valor da capacidade, só a presença. Capacidade
-    # negativa é aceita e persistida. `update_onibus` valida o mesmo campo.
+    # KNOWN BUG CHARACTERIZATION (not fixed here)
+    # `create` doesn't validate the capacity value, only its presence. A negative
+    # capacity is accepted and saved. `update_onibus` validates the same field.
     resultado = create_onibus(str(gestor.user.id), {"placa": "ABC1D23", "capacidade": -5})
 
     assert resultado.capacidade == -5
 
 
 def test_create_onibus_placa_nula_quebra_com_attribute_error(_db, gestor):
-    # CARACTERIZAÇÃO DE FALHA CONHECIDA (não corrigida aqui)
-    # `data.get("placa", "")` devolve None quando a chave existe com valor
-    # nulo, e `None.upper()` estoura AttributeError, virando 500 genérico.
+    # KNOWN BUG CHARACTERIZATION (not fixed here)
+    # `data.get("placa", "")` returns None when the key exists with a null value, and
+    # `None.upper()` raises AttributeError, becoming a generic 500.
     with pytest.raises(AttributeError):
         create_onibus(str(gestor.user.id), {"placa": None, "capacidade": 10})
 
@@ -239,10 +238,9 @@ def test_create_onibus_placa_duplicada_409(_db, gestor, prefeitura):
 
 
 def test_create_onibus_placa_duplicada_de_outra_prefeitura_409(_db, gestor, other_prefeitura):
-    # CARACTERIZAÇÃO DE FALHA CONHECIDA (não corrigida aqui)
-    # A checagem de placa é global, sem filtro de prefeitura. Um gestor
-    # descobre que existe ônibus com aquela placa em outra prefeitura e fica
-    # impedido de cadastrar a mesma placa na sua.
+    # KNOWN BUG CHARACTERIZATION (not fixed here)
+    # The plate check is global, with no prefeitura filter. A gestor learns that a bus
+    # with that plate exists in another prefeitura and can't register the same plate.
     _cria_onibus(_db, other_prefeitura.id, placa="ABC1D23")
 
     with pytest.raises(ConflictError) as exc:
@@ -258,9 +256,9 @@ def test_create_onibus_sem_modelo_grava_string_vazia(_db, gestor):
 
 
 def test_create_onibus_capacidade_nao_numerica_nao_vaza_texto_do_driver(_db, gestor):
-    # A capacidade textual continua falhando só no commit, mas o DataError
-    # sobe cru e o handler genérico responde 500 "Erro interno do servidor",
-    # sem o SQL nem o nome da coluna no corpo.
+    # A text capacity still fails only on commit, but the DataError propagates raw and
+    # the generic handler answers 500 "Erro interno do servidor", without the SQL or
+    # the column name in the body.
     with pytest.raises(DataError):
         create_onibus(str(gestor.user.id), {"placa": "ABC1D23", "capacidade": "muitos"})
 
@@ -289,8 +287,8 @@ def test_update_onibus_aluno_403(_db, aluno, onibus):
 
 
 def test_update_onibus_usuario_inexistente_403(_db, onibus):
-    # CARACTERIZAÇÃO DE DIVERGÊNCIA (não corrigida aqui)
-    # Mesmo caso do `create_onibus`: usuário inexistente recebe 403.
+    # DIVERGENCE CHARACTERIZATION (not fixed here)
+    # Same case as `create_onibus`: a missing user gets 403.
     with pytest.raises(ForbiddenError) as exc:
         update_onibus(str(uuid.uuid4()), str(onibus.id), {"modelo": "Novo"})
 
@@ -306,9 +304,9 @@ def test_update_onibus_inexistente_404(_db, gestor):
 
 
 def test_update_onibus_cross_tenant_403_com_outra_mensagem(_db, gestor, other_prefeitura):
-    # CARACTERIZAÇÃO DE DIVERGÊNCIA (não corrigida aqui)
-    # A mesma violação de tenant devolve "Acesso negado a este recurso" no
-    # `get_by_id` e "Proibido alterar dados de outra prefeitura" aqui.
+    # DIVERGENCE CHARACTERIZATION (not fixed here)
+    # The same tenant violation returns "Acesso negado a este recurso" in `get_by_id`
+    # and "Proibido alterar dados de outra prefeitura" here.
     alheio = _cria_onibus(_db, other_prefeitura.id, placa="XYZ9Z99")
 
     with pytest.raises(ForbiddenError) as exc:
@@ -338,8 +336,8 @@ def test_update_onibus_manter_a_propria_placa_nao_da_conflito(_db, gestor, prefe
 
 
 def test_update_onibus_placa_vazia_e_ignorada(_db, gestor, onibus):
-    # O walrus testa a verdade do valor, então string vazia não limpa o campo:
-    # a placa antiga permanece.
+    # The walrus tests the value's truthiness, so an empty string doesn't clear the
+    # field: the old plate stays.
     placa_antiga = onibus.placa
 
     resultado = update_onibus(str(gestor.user.id), str(onibus.id), {"placa": ""})
@@ -380,8 +378,8 @@ def test_update_onibus_capacidade_zero_400(_db, gestor, onibus):
 
 
 def test_update_onibus_capacidade_textual_400(_db, gestor, onibus):
-    # Aqui a capacidade textual é barrada antes do banco, ao contrário do
-    # `create_onibus`, que só quebra no commit.
+    # Here a text capacity is stopped before the database, unlike `create_onibus`,
+    # which only breaks on commit.
     with pytest.raises(ValidationError) as exc:
         update_onibus(str(gestor.user.id), str(onibus.id), {"capacidade": "muitos"})
 
@@ -389,10 +387,10 @@ def test_update_onibus_capacidade_textual_400(_db, gestor, onibus):
 
 
 def test_update_onibus_capacidade_invalida_desfaz_placa_ja_atribuida(_db, gestor, onibus):
-    # A placa continua sendo atribuída antes de a capacidade ser validada,
-    # mas o ValidationError agora sobe de dentro do `transactional()`,
-    # que faz rollback. O objeto volta ao estado do banco em vez de ficar sujo
-    # na sessão esperando um commit posterior gravar a placa recusada.
+    # The plate is still assigned before the capacity is validated, but the
+    # ValidationError is now raised inside `transactional()`, which rolls back. The
+    # object goes back to the database state instead of staying dirty in the session,
+    # waiting for a later commit to save the rejected plate.
     placa_original = onibus.placa
 
     with pytest.raises(ValidationError):
@@ -402,10 +400,10 @@ def test_update_onibus_capacidade_invalida_desfaz_placa_ja_atribuida(_db, gestor
 
 
 def test_update_onibus_modelo_longo_demais_nao_vaza_o_erro_do_banco(_db, gestor, onibus):
-    # `modelo` é String(50) e segue sem validação de tamanho no serviço,
-    # então a entrada inválida continua só falhando no commit. O que
-    # mudou é a resposta: DataError cru para o handler genérico, 500 "Erro
-    # interno do servidor", sem o texto do Postgres no corpo.
+    # `modelo` is String(50) and the service still doesn't validate its length, so the
+    # invalid input still only fails on commit. What changed is the response: raw
+    # DataError to the generic handler, 500 "Erro interno do servidor", without the
+    # Postgres text in the body.
     with pytest.raises(DataError):
         update_onibus(str(gestor.user.id), str(onibus.id), {"modelo": "M" * 51})
 
@@ -455,9 +453,9 @@ def test_delete_onibus_cross_tenant_403(_db, gestor, other_prefeitura):
 
 
 def test_delete_onibus_vinculado_a_rota_apaga_e_zera_o_veiculo_padrao(_db, gestor, onibus, rota):
-    # CARACTERIZAÇÃO DE FALHA CONHECIDA (não corrigida aqui)
-    # A FK de `veiculo_padrao_id` é ON DELETE SET NULL. Remover o ônibus é
-    # aceito e a rota fica sem veículo padrão, em silêncio.
+    # KNOWN BUG CHARACTERIZATION (not fixed here)
+    # The `veiculo_padrao_id` FK is ON DELETE SET NULL. Deleting the bus is accepted and
+    # the route silently loses its default vehicle.
     delete_onibus(str(gestor.user.id), str(onibus.id))
 
     _db.session.expire_all()
@@ -465,8 +463,8 @@ def test_delete_onibus_vinculado_a_rota_apaga_e_zera_o_veiculo_padrao(_db, gesto
 
 
 def test_delete_onibus_vinculado_a_viagem_400(_db, gestor, onibus):
-    # A FK de `veiculo_id` na viagem é ON DELETE RESTRICT. O IntegrityError é
-    # traduzido para uma mensagem de negócio com status 400.
+    # The trip's `veiculo_id` FK is ON DELETE RESTRICT. The IntegrityError is
+    # turned into a business message with status 400.
     viagem = ViagemFactory(veiculo_id=onibus.id, data=date(2026, 8, 14))
     _db.session.add(viagem)
     _db.session.commit()

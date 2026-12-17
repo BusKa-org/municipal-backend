@@ -30,7 +30,7 @@ SENHA = "StrongPass123!"
 
 @pytest.fixture()
 def emails_enviados(monkeypatch):
-    """Captura as chamadas de `send_email` sem sair da máquina."""
+    """Captures `send_email` calls without leaving the machine."""
     capturados = []
     monkeypatch.setattr(
         auth_service,
@@ -41,7 +41,7 @@ def emails_enviados(monkeypatch):
 
 
 def _token_de_reset(_db, user_id, horas=1):
-    """Grava o hash, como o buska-core, e devolve o token que iria no link."""
+    """Stores the hash, as buska-core does, and returns the token that would go in the link."""
     token = f"tok-{user_id}-{horas}"
     registro = PasswordResetToken(
         user_id=user_id,
@@ -54,13 +54,13 @@ def _token_de_reset(_db, user_id, horas=1):
 
 
 def _token_do_link(corpo):
-    """O banco só tem o hash: o token sai do link do e-mail e tem que bater com ele."""
+    """The database only has the hash: the token comes from the e-mail link and must match it."""
     token = re.search(r"/redefinir-senha/([\w-]+)", corpo).group(1)
     assert PasswordResetToken.query.one().token_hash == PasswordResetToken.hash_token(token)
     return token
 
 
-# ─── login_user: credenciais recusadas ──────────────────────────────────────
+# ─── login_user: rejected credentials ────────────────────────────────────────
 
 
 def test_login_sem_email_401(_db):
@@ -84,8 +84,8 @@ def test_login_payload_vazio_401(_db):
 
 
 def test_login_email_com_formato_invalido_401(_db):
-    # Formato inválido recebe a mesma mensagem de credencial errada, sem
-    # revelar que o problema foi o formato.
+    # An invalid format gets the same message as a wrong credential, without revealing
+    # that the format was the problem.
     with pytest.raises(UnauthorizedError) as exc:
         login_user({"email": "isso-nao-e-email", "password": SENHA})
 
@@ -107,7 +107,7 @@ def test_login_senha_errada_401(_db, aluno):
 
 
 def test_login_usuario_inexistente_e_senha_errada_dao_a_mesma_resposta(_db, aluno):
-    # Enumeração de contas fica fechada: os dois caminhos respondem igual.
+    # Account enumeration stays closed: both paths answer the same.
     with pytest.raises(UnauthorizedError) as inexistente:
         login_user({"email": "ninguem@exemplo.com", "password": SENHA})
     with pytest.raises(UnauthorizedError) as senha_errada:
@@ -117,7 +117,7 @@ def test_login_usuario_inexistente_e_senha_errada_dao_a_mesma_resposta(_db, alun
     assert inexistente.value.status_code == senha_errada.value.status_code
 
 
-# ─── login_user: caminho feliz ──────────────────────────────────────────────
+# ─── login_user: happy path ──────────────────────────────────────────────────
 
 
 def test_login_devolve_token_e_dados_do_usuario(_db, aluno):
@@ -151,7 +151,7 @@ def test_login_funciona_para_gestor_e_motorista(_db, gestor, motorista):
     assert login_user({"email": motorista.user.email, "password": SENHA})["token"]
 
 
-# ─── login_user: contas bloqueadas ──────────────────────────────────────────
+# ─── login_user: blocked accounts ────────────────────────────────────────────
 
 
 def test_login_conta_desativada_403(_db, aluno):
@@ -166,8 +166,8 @@ def test_login_conta_desativada_403(_db, aluno):
 
 
 def test_login_desativado_e_checado_depois_da_senha(_db, aluno):
-    # Conta desativada com senha errada continua devolvendo 401, não 403: o
-    # bloqueio não vira oráculo de existência de conta.
+    # A disabled account with a wrong password still returns 401, not 403: the block
+    # doesn't become an account-existence oracle.
     aluno.user.status = UserStatus.DISABLED
     _db.session.commit()
 
@@ -198,8 +198,8 @@ def test_login_menor_com_consentimento_registrado_entra(_db, aluno):
 
 
 def test_login_pendente_sem_email_de_responsavel_entra(_db, aluno):
-    # Maior de idade em PENDING_SIGNUP não tem `email_responsavel`, então o
-    # bloqueio de consentimento não se aplica e o login passa.
+    # An adult in PENDING_SIGNUP has no `email_responsavel`, so the consent block
+    # doesn't apply and login goes through.
     aluno.user.status = UserStatus.PENDING_SIGNUP
     aluno.user.email_responsavel = None
     _db.session.commit()
@@ -208,7 +208,7 @@ def test_login_pendente_sem_email_de_responsavel_entra(_db, aluno):
 
 
 def test_login_gestor_pendente_nao_e_barrado_pelo_guarda_do_aluno(_db, gestor):
-    # O guarda de consentimento só olha para ALUNO.
+    # The consent guard only looks at ALUNO.
     gestor.user.status = UserStatus.PENDING_SIGNUP
     _db.session.commit()
 
@@ -227,7 +227,7 @@ def test_reset_request_email_invalido_400(_db, emails_enviados):
 
 
 def test_reset_request_email_desconhecido_nao_levanta_e_nao_envia(_db, emails_enviados):
-    # Não revela se o e-mail existe: retorna sem erro e sem enviar nada.
+    # Doesn't reveal whether the e-mail exists: returns without error and sends nothing.
     assert request_password_reset("ninguem@exemplo.com", "https://app.buska") is None
     assert emails_enviados == []
     assert PasswordResetToken.query.count() == 0
@@ -250,7 +250,7 @@ def test_reset_request_token_expira_em_uma_hora(_db, aluno, emails_enviados):
 
     registro = PasswordResetToken.query.one()
     delta = registro.expires_at - antes
-    # `antes` é anterior à chamada, então a folga cobre o tempo de execução.
+    # `antes` is taken before the call, so the margin covers the run time.
     assert timedelta(minutes=55) < delta < timedelta(hours=1, minutes=5)
 
 
@@ -281,10 +281,10 @@ def test_reset_request_escapa_o_nome_no_html(_db, aluno, emails_enviados):
 
 
 def test_reset_request_novo_pedido_invalida_o_link_anterior(_db, aluno, emails_enviados):
-    """Corrigido com o buska-core: um link antigo que vazou não troca mais a senha."""
+    """Fixed with buska-core: an old leaked link no longer changes the password."""
     request_password_reset(aluno.user.email, "https://app.buska")
     antigo = PasswordResetToken.query.one()
-    antigo.expires_at -= timedelta(minutes=2)  # pedido de dois minutos atrás
+    antigo.expires_at -= timedelta(minutes=2)  # request from two minutes ago
     _db.session.commit()
     antigo_id = antigo.id
 
@@ -296,7 +296,7 @@ def test_reset_request_novo_pedido_invalida_o_link_anterior(_db, aluno, emails_e
 
 
 def test_reset_request_repetido_em_menos_de_um_minuto_e_ignorado(_db, aluno, emails_enviados):
-    """Sem isso, quem sabe o e-mail derruba o link da vítima a cada pedido."""
+    """Without this, anyone who knows the e-mail kills the victim's link on every request."""
     request_password_reset(aluno.user.email, "https://app.buska")
     primeiro = PasswordResetToken.query.one().id
 
@@ -365,8 +365,8 @@ def test_reset_senha_fraca_400_e_mantem_o_token(_db, aluno):
     with pytest.raises(ValidationError):
         reset_password(token, "123")
 
-    # A validação vem depois da checagem de expiração e antes do delete, então
-    # o token sobrevive e o usuário pode tentar de novo com uma senha válida.
+    # Validation comes after the expiry check and before the delete, so the token
+    # survives and the user can retry with a valid password.
     assert PasswordResetToken.query.count() == 1
 
 
@@ -375,11 +375,9 @@ def test_reset_com_usuario_ja_removido_400_e_apaga_o_registro(_db, aluno):
     _db.session.delete(aluno.user)
     _db.session.commit()
 
-    # O token cai junto pelo ON DELETE CASCADE do usuário, então o caminho
-    # observável é o mesmo do token inexistente.
-    #
-    # Por isso o ramo de usuário inexistente do `reset_password` do buska-core
-    # não é alcançável aqui.
+    # The token goes too via the user's ON DELETE CASCADE, so the observable path is
+    # the same as a missing token. That's why buska-core's `reset_password` missing-user
+    # branch can't be reached here.
     with pytest.raises(ValidationError) as exc:
         reset_password(token, "NovaSenha123!")
 
@@ -387,7 +385,7 @@ def test_reset_com_usuario_ja_removido_400_e_apaga_o_registro(_db, aluno):
     assert PasswordResetToken.query.count() == 0
 
 
-# ─── link de recuperação usa a URL pública ──────────────────────────────────
+# ─── recovery link uses the public URL ───────────────────────────────────────
 
 
 def test_forgot_password_monta_link_com_frontend_url_e_nao_com_url_root(

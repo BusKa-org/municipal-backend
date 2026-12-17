@@ -6,7 +6,7 @@ from tests.factories.user_factory import MotoristaFactory
 
 
 def _paradas(_db, viagem, prefeitura, visitados):
-    """Cria 3 paradas (ordem 1..3); `visitados` diz quantas das primeiras já foram visitadas."""
+    """Creates 3 stops (order 1..3); `visitados` says how many of the first ones were visited."""
     pontos = []
     for i in range(3):
         p = PontoFactory(prefeitura_id=prefeitura.id, apelido=f"P{i + 1}")

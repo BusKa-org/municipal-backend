@@ -29,7 +29,7 @@ def _limpar_estado():
 
 @pytest.fixture()
 def viacep(monkeypatch):
-    """Troca requests.get; guarda as URLs chamadas em `chamadas`."""
+    """Replaces requests.get; stores the called URLs in `chamadas`."""
     estado = {"resposta": None, "erro": None, "chamadas": []}
 
     def falso_get(url, timeout=None):
@@ -103,7 +103,7 @@ def test_limite_por_ip(viacep):
         cep_service.consultar_cep("58429900", "1.1.1.1")
     with pytest.raises(RateLimitError):
         cep_service.consultar_cep("58429900", "1.1.1.1")
-    # outro IP não é afetado
+    # another IP isn't affected
     cep_service.consultar_cep("58429900", "2.2.2.2")
 
 

@@ -23,27 +23,29 @@ from tests.factories.rota_factory import (
 from tests.factories.user_factory import AlunoFactory, GestorFactory, MotoristaFactory
 from tests.factories.viagem_factory import AlunosConfirmadosFactory, ViagemFactory
 
-# O plugin buska_core.testing (query_counter) entra pelo `-p` do addopts no pyproject.toml.
+# The buska_core.testing plugin (query_counter) is loaded by `-p` in pyproject.toml's addopts.
 
 
-# A suíte nunca deve iniciar o scheduler. A variável pode vazar do shell do dev.
+# The suite must never start the scheduler. The variable can leak from the dev's shell.
 os.environ.pop("RUN_SCHEDULER", None)
 
-# Nome do banco que a suíte pode destruir. Todo teste roda contra Postgres real
-# e o fixture `_db` faz `drop_all()` no fim de cada um.
+# Name of the database the suite may destroy. Every test runs against real Postgres
+# and the `_db` fixture calls `drop_all()` after each one.
 TEST_DB_NAME = os.getenv("TEST_DB_NAME", "buska_test")
+# Each xdist worker (pytest -n) uses its own database: `_db` drops the tables on every test.
+if os.getenv("PYTEST_XDIST_WORKER"):
+    TEST_DB_NAME += "_" + os.environ["PYTEST_XDIST_WORKER"]
 
-# O alvo precisa ser definido antes de `create_app()`. O Flask-SQLAlchemy lê a
-# URI dentro de `init_app()`, então um `config.update()` depois da criação do
-# app não religa a engine: escreve no config e a conexão continua na URI antiga.
-# `load_dotenv()` não sobrescreve variável já presente no ambiente, então esta
-# linha vence o `DB_NAME` do `.env`.
+# The target must be set before `create_app()`. Flask-SQLAlchemy reads the URI inside
+# `init_app()`, so a `config.update()` after the app is created doesn't rebind the engine:
+# it writes the config while the connection stays on the old URI. `load_dotenv()` doesn't
+# override variables already in the environment, so this line beats the `.env` `DB_NAME`.
 os.environ["DB_NAME"] = TEST_DB_NAME
 
 
 @pytest.fixture(autouse=True)
 def _sem_consulta_de_senha_vazada(monkeypatch):
-    """A suíte não consulta o Have I Been Pwned: nada de rede nem de serviço de terceiros."""
+    """The suite never queries Have I Been Pwned: no network and no third-party service."""
     monkeypatch.setattr("buska_core.auth.passwords.is_password_breached", lambda *a, **kw: False)
 
 
@@ -62,7 +64,7 @@ def app():
 
 
 class PushFalso:
-    """Troca o FcmPushSender: guarda o que seria enviado ao Firebase."""
+    """Replaces FcmPushSender: stores what would be sent to Firebase."""
 
     def __init__(self):
         self.enviados = []
@@ -84,9 +86,9 @@ def push(app, monkeypatch):
 @pytest.fixture()
 def _db(app):
     with app.app_context():
-        # Confere o alvo real da engine, não o config: a divergência já apagou o banco de dev.
+        # Check the engine's real target, not the config: that mismatch already wiped the dev database.
         require_test_database(db.engine, TEST_DB_NAME)
-        # A busca de instituições usa estas extensões (a migração cria no banco real).
+        # Institution search uses these extensions (the migration creates them in the real database).
         db.session.execute(text("CREATE EXTENSION IF NOT EXISTS unaccent"))
         db.session.execute(text("CREATE EXTENSION IF NOT EXISTS pg_trgm"))
         db.session.commit()
@@ -98,7 +100,7 @@ def _db(app):
 
 @pytest.fixture()
 def db_engine(_db):
-    """Engine que o `query_counter` do buska_core.testing escuta."""
+    """Engine that buska_core.testing's `query_counter` listens to."""
     return _db.engine
 
 
@@ -172,7 +174,7 @@ def ponto_instituicao(_db, prefeitura):
 
 @pytest.fixture()
 def aluno_com_instituicao(_db, prefeitura, aluno, ponto_instituicao):
-    """O mesmo `aluno`, agora estudando numa instituição que tem ponto de parada."""
+    """The same `aluno`, now studying at an institution that has a stop."""
     inst = Instituicao(
         fonte="MANUAL",
         codigo_externo="INST-CONFTEST",

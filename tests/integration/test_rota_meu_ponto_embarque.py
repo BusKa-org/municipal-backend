@@ -1,4 +1,4 @@
-"""Pontos lembrados do aluno: /v1/rotas/<id>/meu-ponto-embarque."""
+"""The student's remembered stops: /v1/rotas/<id>/meu-ponto-embarque."""
 
 import pytest
 

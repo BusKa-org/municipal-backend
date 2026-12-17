@@ -27,10 +27,6 @@ class User(UserMixin, db.Model):
 
     __mapper_args__ = {"polymorphic_identity": UserRole.USER, "polymorphic_on": "role"}
 
-    @property
-    def is_gestor(self):
-        return self.role == UserRole.GESTOR
-
 
 class Motorista(User):
     __tablename__ = "motorista"
@@ -57,7 +53,7 @@ class Gestor(User):
     }
 
 
-# Instituições além da principal (Aluno.instituicao_id): quem estuda em mais de um lugar.
+# Institutions besides the main one (Aluno.instituicao_id), for students in more than one place.
 aluno_instituicao = db.Table(
     "aluno_instituicao",
     db.Column(
@@ -99,7 +95,7 @@ class Aluno(User):
     instituicao = db.relationship("Instituicao")
     instituicoes_extras = db.relationship("Instituicao", secondary=aluno_instituicao)
     ponto_casa = db.relationship("Ponto")
-    # Endereço de moradia (Endereco.aluno_id). O banco apaga em cascata junto com a conta.
+    # Home address (Endereco.aluno_id). The database cascades the delete with the account.
     endereco_moradia = db.relationship(
         "Endereco",
         foreign_keys="Endereco.aluno_id",
@@ -115,7 +111,7 @@ class Aluno(User):
 
     @property
     def instituicoes(self) -> list[Any]:
-        """Principal primeiro, depois as extras (sem repetir)."""
+        """Main one first, then the extras (no repeats)."""
         lista: list[Any] = []
         if self.instituicao is not None:
             lista.append(self.instituicao)

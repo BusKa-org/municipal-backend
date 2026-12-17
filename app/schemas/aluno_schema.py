@@ -57,22 +57,22 @@ class AlunoSelfSignupRequestSchema(BaseSchema):
 class AlunoMeUpdateRequestSchema(BaseSchema):
     """Aluno updates their profile (partial update).
 
-    Sem load_default: campo ausente não entra em `data` e o serviço não o toca.
+    No load_default: a missing field stays out of `data` and the service leaves it alone.
     """
 
     nome = fields.String(allow_none=True, validate=validate_optional_string)
     telefone = fields.String(allow_none=True, validate=validate_optional_phone)
 
     matricula = fields.String(allow_none=True, validate=validate_optional_string)
-    # Troca de instituição: só vale uma já cadastrada na prefeitura do aluno (ver update_me).
+    # Institution change: only one already registered in the student's prefeitura (see update_me).
     instituicao_id = fields.UUID()
-    # Lista completa de instituições: a primeira vira a principal, as demais são extras.
+    # Full institution list: the first becomes the main one, the rest are extras.
     instituicao_ids = fields.List(fields.UUID(), validate=validate.Length(min=1, max=10))
     nome_responsavel = fields.String(allow_none=True, validate=validate_optional_string)
     cpf_responsavel = fields.String(allow_none=True, validate=validate_optional_cpf)
 
     endereco_casa = fields.Nested(EnderecoInputSchema, allow_none=True)
-    # Endereço de moradia (Endereco.aluno_id), o mesmo formato que o GET devolve.
+    # Home address (Endereco.aluno_id), same format the GET returns.
     endereco = fields.Nested(EnderecoMoradiaInputSchema, allow_none=True)
 
 

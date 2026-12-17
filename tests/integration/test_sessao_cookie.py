@@ -34,7 +34,7 @@ def test_login_do_site_poe_token_em_cookie_httponly_e_tira_do_corpo(client, gest
     assert len(acesso) == 1
     assert "HttpOnly" in acesso[0]
     assert "SameSite=Strict" in acesso[0]
-    # O cookie de CSRF precisa ser legível pelo JavaScript: sem HttpOnly.
+    # The CSRF cookie must be readable by JavaScript: no HttpOnly.
     csrf = [c for c in _cookies_da_resposta(r) if c.startswith("csrf_access_token=")]
     assert len(csrf) == 1
     assert "HttpOnly" not in csrf[0]
@@ -103,3 +103,14 @@ def test_logout_apaga_o_cookie_e_a_sessao_cai(client, gestor):
     apagados = [c for c in _cookies_da_resposta(r) if c.startswith("access_token_cookie=;")]
     assert len(apagados) == 1
     assert client.get("/v1/users/me").status_code == 401
+
+
+@pytest.mark.integration
+def test_cookie_do_site_dura_o_mesmo_que_o_token(client, app, gestor):
+    """Without Max-Age the browser deletes the cookie on close and the student must log in again."""
+    r = _login(client, gestor, COM_COOKIE)
+
+    validade = int(app.config["JWT_ACCESS_TOKEN_EXPIRES"].total_seconds())
+    assert len(_cookies_da_resposta(r)) == 2
+    for cookie in _cookies_da_resposta(r):
+        assert f"Max-Age={validade}" in cookie

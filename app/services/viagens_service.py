@@ -12,7 +12,8 @@ from buska_core.exceptions import (
     ValidationError,
 )
 from buska_core.geo import haversine_distance_meters
-from buska_core.transaction import transactional
+from buska_core.transaction import lock_rows, transactional
+from flask import current_app
 from sqlalchemy import and_, func, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import contains_eager, joinedload, selectinload
@@ -20,8 +21,9 @@ from sqlalchemy.orm import contains_eager, joinedload, selectinload
 from app.core.authz import exigir_motorista_e_onibus_da_prefeitura
 from app.extensions import audit_logger, scheduler
 from app.models.base import db
-from app.models.enum import DiaDaSemana, SentidoViagem, StatusViagem, UserRole
+from app.models.enum import DiaDaSemana, SentidoViagem, StatusViagem, UserRole, UserStatus
 from app.models.geo import Instituicao, Ponto
+from app.models.onibus import Onibus
 from app.models.rota import (
     DiasOperacao,
     HorarioRota,
@@ -31,7 +33,7 @@ from app.models.rota import (
     RotaPonto,
     pontos_no_sentido,
 )
-from app.models.user import Aluno, User
+from app.models.user import Aluno, Motorista, User
 from app.models.viagem import AlunosConfirmados, TelemetriaViagem, Viagem, ViagemPonto
 from app.services.notificacao_service import NotificacaoService
 from app.tasks.expiracao_tasks import MOTIVO_NAO_REALIZADA
@@ -39,23 +41,14 @@ from app.tasks.viagem_tasks import realizar_auto_checkin
 
 logger = logging.getLogger(__name__)
 
-# Envio de GPS sob demanda: o motorista só acelera quando alguém consultou há pouco.
+# On-demand GPS: the driver only speeds up sending when someone checked recently.
 JANELA_OBSERVADOR_SEGUNDOS = 45
 INTERVALO_COM_OBSERVADOR = 5
 INTERVALO_SEM_OBSERVADOR = 30
 
 
-# As listagens de viagem são serializadas por acessores `fields.Method` do
-# `ViagemListResponseSchema`, que percorrem estas três relações por viagem. Sem
-# carga antecipada cada viagem da página dispara os seus próprios SELECTs, e o
-# custo cresce linearmente com o tamanho da página.
-#
-# `selectinload` nas coleções (uma query a mais por relação, não por linha) e
-# `joinedload` no caminho many-to-one até a rota.
-#
-# É função, e não constante de módulo, de propósito: avaliar as opções no
-# import forçaria a configuração dos mappers antes de todos os modelos estarem
-# registrados, e o SQLAlchemy falha ao resolver `Prefeitura`.
+# Eager loads for the relations `ViagemListResponseSchema` walks (avoids N+1). A function
+# because building the options at import would configure the mappers too early.
 def _carga_da_listagem():
     return (
         joinedload(Viagem.horario_rota)
@@ -89,7 +82,6 @@ def _popular_dados_da_viagem(viagem_obj: Viagem, rota_obj: Rota, horario: Horari
     """Helper function that copies students and stops from route to trip."""
     inscricoes = db.session.query(RotaAluno).filter_by(rota_id=rota_obj.id).all()
 
-    # Batch load all alunos to avoid N+1 queries
     aluno_ids = [i.aluno_id for i in inscricoes]
     if aluno_ids:
         alunos = db.session.query(Aluno).filter(Aluno.usuario_id.in_(aluno_ids)).all()
@@ -132,18 +124,14 @@ def get_proximas_viagens_aluno(
 ) -> list[Viagem]:
     """Returns upcoming trips (scheduled, running or cancelled) for the logged student.
 
-    `limit`/`offset` paginam a lista (sem `limit` devolve tudo, como o app antigo espera) e
-    `rota_id` restringe a uma rota.
+    `limit`/`offset` paginate the list (without `limit` it returns everything, as the old app
+    expects) and `rota_id` limits it to one route.
     """
     aluno = db.session.get(User, user_id)
     if not aluno or aluno.role != UserRole.ALUNO:
         raise ForbiddenError("Apenas alunos podem ver sua agenda de viagens")
 
-    # Data local, não UTC. O `docker-compose.prod.yml` define
-    # `TZ: America/Sao_Paulo`, então "hoje" para o aluno é a data brasileira. O
-    # `gerar_viagens_periodo` e o `Aluno.is_minor` já usam `date.today()`; esta
-    # função era a única com referência diferente. Com UTC, entre 21h e
-    # meia-noite a data virava antes e a viagem de hoje sumia da agenda.
+    # Local date (TZ America/Sao_Paulo in prod), not UTC: with UTC today's trip vanishes after 21h.
     hoje = date.today()
 
     query = (
@@ -155,19 +143,16 @@ def get_proximas_viagens_aluno(
             AlunosConfirmados,
             (AlunosConfirmados.viagem_id == Viagem.id) & (AlunosConfirmados.aluno_id == aluno.id),
         )
-        # NOTE: this outerjoin does not filter Viagem.alunos_confirmados -- the
-        # relationship still loads every student confirmed on the trip.
-        # ViagemAgendaAlunoResponseSchema selects the caller's own record by
-        # aluno_id when serializing.
+        # The outerjoin doesn't filter `Viagem.alunos_confirmados`: the schema picks the student's record.
         .filter(
             RotaAluno.aluno_id == aluno.id,
-            # A cancelada fica na agenda com o motivo: o aluno precisa ver que ela não vai acontecer.
+            # A cancelled trip stays on the agenda with its reason: the student must see it won't happen.
             Viagem.status.in_(
                 [StatusViagem.AGENDADA, StatusViagem.EM_ANDAMENTO, StatusViagem.CANCELADA]
             ),
             Viagem.data >= hoje,
         )
-        # Horário e rota já vêm do join acima; confirmados em uma consulta só (sem uma por viagem).
+        # Schedule and route already come from the join above; confirmations in a single query.
         .options(
             contains_eager(Viagem.horario_rota).contains_eager(HorarioRota.rota),
             selectinload(Viagem.alunos_confirmados),
@@ -183,7 +168,6 @@ def get_proximas_viagens_aluno(
 
     viagens = query.all()
 
-    # Total de alunos por rota em uma consulta, em vez de uma contagem por viagem.
     rotas_da_pagina = {viagem.horario_rota.rota_id for viagem in viagens}
     totais_por_rota: dict[Any, int] = {}
     if rotas_da_pagina:
@@ -196,12 +180,11 @@ def get_proximas_viagens_aluno(
         for rota_da_linha, total in linhas:
             totais_por_rota[rota_da_linha] = total
 
-    # Sugestão de pontos por viagem: a instituição fica de um lado, o padrão lembrado do outro.
+    # Stop suggestion per trip: the institution on one side, the remembered default on the other.
     ponto_instituicao = _ponto_da_instituicao(aluno)
     inscricoes: dict[Any, RotaAluno] = {}
     for inscricao in RotaAluno.query.filter_by(aluno_id=aluno.id).all():
         inscricoes[inscricao.rota_id] = inscricao
-    # Pontos lembrados por horário (uma consulta para a página inteira).
     padroes_por_horario: dict[Any, PadraoPontosAluno] = {}
     horarios_da_pagina = {viagem.horario_rota_id for viagem in viagens}
     if horarios_da_pagina:
@@ -218,8 +201,8 @@ def get_proximas_viagens_aluno(
         lembrado = padroes_por_horario.get(viagem.horario_rota_id)
         embarque = lembrado.ponto_embarque_id if lembrado else None
         desembarque = lembrado.ponto_desembarque_id if lembrado else None
-        # Sem escolha lembrada: a instituição principal numa ponta (desembarque na ida, embarque
-        # na volta) e o padrão antigo da rota na outra.
+        # No remembered choice: the main institution at one end (drop-off on IDA, boarding on
+        # VOLTA) and the route's old default at the other.
         if embarque is None:
             if sentido == SentidoViagem.VOLTA:
                 embarque = ponto_instituicao
@@ -246,16 +229,16 @@ def _ponto_da_instituicao(aluno: Aluno) -> Any:
 def _ponto_da_instituicao_da_viagem(
     aluno: Aluno, horario: HorarioRota, data: dict[str, Any]
 ) -> Any:
-    """Ponto da instituição desta viagem: a escolhida pelo aluno ou, sem escolha, a dele.
+    """Institution stop for this trip: the one the student picked or, without a pick, theirs.
 
-    O aluno pode pegar o transporte numa instituição que não é a sua. A escolhida precisa ter
-    ponto e esse ponto precisa estar na rota da viagem.
+    The student may ride from an institution that isn't theirs. The picked one must have a
+    stop, and that stop must be on the trip's route.
     """
     instituicao_id = data.get("instituicao_id")
     if instituicao_id is None:
         rota = db.session.get(Rota, horario.rota_id)
         if rota is not None and rota.prefeitura_id != aluno.prefeitura_id:
-            # Aluno de outro município não tem instituição própria nesta rota: precisa escolher uma.
+            # A student from another municipality has no institution on this route: they must pick one.
             raise ValidationError(
                 "Escolha a instituição da rota.", details={"field": "instituicao_id"}
             )
@@ -277,7 +260,7 @@ def _ponto_da_instituicao_da_viagem(
 
 
 def _ponto_da_rota(rota_id: Any, ponto_id: Any, campo: str) -> Any:
-    """Ponto escolhido pelo aluno: precisa existir e pertencer à rota da viagem."""
+    """Stop picked by the student: must exist and belong to the trip's route."""
     if ponto_id is None:
         raise ValidationError(
             "Escolha o ponto na rota ou defina o seu ponto padrão",
@@ -292,11 +275,11 @@ def _ponto_da_rota(rota_id: Any, ponto_id: Any, campo: str) -> Any:
 def _resolver_pontos(
     aluno: Aluno, horario: HorarioRota, inscricao: RotaAluno, data: dict[str, Any]
 ) -> tuple[Any, Any, dict[str, Any]]:
-    """Devolve (embarque, destino, escolhas do padrão antigo da rota).
+    """Returns (boarding, destination, choices from the route's old default).
 
-    O aluno escolhe embarque e desembarque em qualquer sentido. O que ele não mandar vem, nesta
-    ordem, do que ele lembrou para este horário e do padrão: na ida o desembarque é a instituição
-    principal dele (ou a escolhida em `instituicao_id`), na volta o embarque é ela.
+    The student picks boarding and drop-off in either direction. What they don't send comes, in
+    this order, from what they saved for this schedule and from the default: on IDA the drop-off
+    is their main institution (or the one in `instituicao_id`), on VOLTA it is the boarding.
     """
     sentido = horario.sentido
     lembrado = db.session.get(PadraoPontosAluno, (aluno.usuario_id, horario.id))
@@ -311,9 +294,9 @@ def _resolver_pontos(
             )
         return ponto
 
-    # Instituição escolhida na hora vale mais que o ponto lembrado.
+    # An institution picked now beats the remembered stop.
     instituicao_na_hora = data.get("instituicao_id") is not None
-    # O ponto da instituição, quando vem do cadastro, não precisa estar na rota (como sempre foi).
+    # The institution's stop, when it comes from the profile, needn't be on the route (as always).
     confere_embarque = True
     confere_destino = True
 
@@ -375,19 +358,13 @@ def confirmar_presenca_aluno(
     """Student confirms or cancels attendance."""
     aluno = db.session.get(Aluno, user_id)
     if not aluno:
-        # fallback to role check (polymorphic table)
-        aluno_user = db.session.get(User, user_id)
-        if aluno_user and aluno_user.role == UserRole.ALUNO:
-            aluno = db.session.get(Aluno, user_id)
-
-    if not aluno:
         raise ForbiddenError("Aluno não encontrado")
 
     confirmacao: bool = data["confirmacao"]
 
     with transactional(db.session):
-        # Trava a viagem: o toque duplo do aluno espera o primeiro terminar, em vez de criar o
-        # registro duas vezes e virar 409.
+        # Lock the trip: a student's double tap waits for the first to finish, instead of
+        # creating the record twice and getting a 409.
         viagem = db.session.get(Viagem, viagem_id, with_for_update=True, populate_existing=True)
         if not viagem:
             raise NotFoundError("Viagem não encontrada")
@@ -451,8 +428,8 @@ def confirmar_presenca_aluno(
 def _avisar_motorista_do_cancelamento(
     viagem: Viagem, aluno_id: Any, embarque_id: Any, destino_id: Any
 ) -> None:
-    """Avisa o motorista que um aluno confirmado cancelou. Se era o único a usar um ponto de
-    embarque ou desembarque, diz que a parada pode ser pulada. Só vale antes de a viagem acabar."""
+    """Tells the driver a confirmed student cancelled. If they were the only one using a boarding
+    or drop-off stop, says the stop can be skipped. Only before the trip ends."""
     if viagem.motorista_id is None:
         return
     if viagem.status not in (StatusViagem.AGENDADA, StatusViagem.EM_ANDAMENTO):
@@ -492,7 +469,7 @@ def _avisar_motorista_do_cancelamento(
 
 def listar_pontos_embarque(user_id: str, viagem_id: str) -> list[dict]:
     """
-    Retorna os pontos de embarque disponíveis para uma viagem específica.
+    Returns the boarding stops available for a specific trip.
 
     Raises: ForbiddenError, NotFoundError, AppError
     """
@@ -546,9 +523,161 @@ def listar_pontos_embarque(user_id: str, viagem_id: str) -> list[dict]:
     return resultado
 
 
+def _resolver_horario(rota: Rota, dia: DiaDaSemana, horario_rota_id: Any) -> HorarioRota:
+    """The route's schedule on that weekday: the requested one, or the only one there is.
+
+    Raises: NotFoundError, ValidationError
+    """
+    if horario_rota_id is None:
+        candidatos = (
+            db.session.query(HorarioRota)
+            .join(DiasOperacao)
+            .filter(HorarioRota.rota_id == rota.id, DiasOperacao.dia == dia)
+            .order_by(HorarioRota.horario_saida, HorarioRota.id)
+            .all()
+        )
+        if not candidatos:
+            raise NotFoundError(
+                f"Horário não encontrado para a rota {rota.nome} no dia {dia.value}"
+            )
+        if len(candidatos) > 1:
+            opcoes = [
+                {
+                    "id": str(h.id),
+                    "sentido": h.sentido.value,
+                    "horario_saida": h.horario_saida.strftime("%H:%M"),
+                }
+                for h in candidatos
+            ]
+            raise ValidationError(
+                f"A rota tem {len(candidatos)} horários em {dia.value}; informe horario_rota_id",
+                details={"horarios": opcoes},
+            )
+        return candidatos[0]
+
+    horario = db.session.get(HorarioRota, horario_rota_id)
+    if not horario or horario.rota_id != rota.id:
+        raise NotFoundError("Horário não encontrado nesta rota")
+    if not any(d.dia == dia for d in horario.dias):
+        raise ValidationError(f"O horário informado não opera em {dia.value}")
+    return horario
+
+
+def _duracao(minutos: int | None) -> timedelta:
+    """How long the trip holds the driver and bus: the route's estimate or the default."""
+    return timedelta(minutes=minutos or current_app.config["VIAGEM_DURACAO_PADRAO_MINUTOS"])
+
+
+def _mesmo_recurso(motorista_id: Any, veiculo_id: Any) -> list[Any]:
+    """Trip filters for the same driver or bus. An empty id is skipped: it would become IS NULL."""
+    filtros = []
+    if veiculo_id:
+        filtros.append(Viagem.veiculo_id == veiculo_id)
+    if motorista_id:
+        filtros.append(Viagem.motorista_id == motorista_id)
+    return filtros
+
+
+def travar_onibus_e_motoristas(veiculo_ids: list[Any], motorista_ids: list[Any]) -> None:
+    """Locks the bus and drivers until the transaction ends: whoever allocates or starts a trip
+    with the same resource waits and then sees the other's trip.
+
+    Always bus before drivers, each group by id, and before touching trips: the same order
+    on every path avoids deadlocks.
+    """
+    lock_rows(
+        db.session,
+        *[(Onibus.id, i) for i in sorted({str(i) for i in veiculo_ids if i})],
+        # The table column, not the mapper's: the mapper's SELECT joins `usuario` and locks it too.
+        *[
+            (Motorista.__table__.c.usuario_id, i)
+            for i in sorted({str(i) for i in motorista_ids if i})
+        ],
+    )
+
+
+def exigir_alocacao_possivel(
+    data_viagem: date,
+    horario: HorarioRota,
+    motorista_id: Any,
+    veiculo_id: Any,
+    viagem_id: Any = None,
+) -> None:
+    """Are the driver and bus free during this trip?
+
+    The trip occupies [departure, departure + duration); it clashes with any other scheduled or
+    in-progress trip of the same driver or bus that overlaps it. Every trip creation and
+    driver/bus change goes through here.
+    Raises: ValidationError, ConflictError
+    """
+    if data_viagem < date.today():
+        raise ValidationError("Não é possível gerar viagem para uma data passada")
+    if not veiculo_id:
+        raise ValidationError("A viagem precisa de ônibus; defina o ônibus padrão da rota")
+    if motorista_id:
+        motorista = db.session.get(User, motorista_id)
+        # DISABLED only: no flow activates drivers, so real ones stay in PENDING_SIGNUP.
+        if motorista is not None and motorista.status == UserStatus.DISABLED:
+            raise ValidationError("Motorista desativado não pode receber viagens")
+
+    exigir_sem_sobreposicao(data_viagem, horario, motorista_id, veiculo_id, viagem_id)
+
+
+def exigir_sem_sobreposicao(
+    data_viagem: date,
+    horario: HorarioRota,
+    motorista_id: Any,
+    veiculo_id: Any,
+    viagem_id: Any = None,
+) -> None:
+    """Only the part of exigir_alocacao_possivel that looks at the other trips.
+
+    Raises: ConflictError
+    """
+    mesmo_recurso = _mesmo_recurso(motorista_id, veiculo_id)
+    if not mesmo_recurso:
+        return
+    travar_onibus_e_motoristas([veiculo_id], [motorista_id])
+    inicio = datetime.combine(data_viagem, horario.horario_saida)
+    fim = inicio + _duracao(horario.rota.duracao_estimada_minutos)
+    # Duration is at most 24h (validated on the route), so only the previous and next day can overlap.
+    candidatas = (
+        db.session.query(
+            Viagem.motorista_id,
+            Viagem.data,
+            HorarioRota.horario_saida,
+            Rota.nome,
+            Rota.duracao_estimada_minutos,
+        )
+        .join(HorarioRota, Viagem.horario_rota_id == HorarioRota.id)
+        .join(Rota, HorarioRota.rota_id == Rota.id)
+        .filter(
+            Viagem.data.between(data_viagem - timedelta(days=1), data_viagem + timedelta(days=1)),
+            Viagem.status.in_((StatusViagem.AGENDADA, StatusViagem.EM_ANDAMENTO)),
+            Viagem.id != viagem_id,  # with None this becomes IS NOT NULL: excludes nothing
+            or_(*mesmo_recurso),
+        )
+        .order_by(Viagem.data, HorarioRota.horario_saida)
+        .all()
+    )
+    for outra in candidatas:
+        outra_inicio = datetime.combine(outra.data, outra.horario_saida)
+        outra_fim = outra_inicio + _duracao(outra.duracao_estimada_minutos)
+        if outra_inicio < fim and inicio < outra_fim:
+            quem = (
+                "O motorista"
+                if motorista_id and str(outra.motorista_id) == str(motorista_id)
+                else "O ônibus"
+            )
+            raise ConflictError(
+                f"{quem} já tem viagem em {outra.data:%d/%m/%Y} das "
+                f"{outra_inicio:%H:%M} às {outra_fim:%H:%M} na rota {outra.nome}"
+            )
+
+
 def gerar_viagem(user_id: str, data_input: dict) -> Viagem:
     """
-    Gera UMA viagem para UMA rota específica (Modo Manual).
+    Generates ONE trip for ONE specific route (Manual Mode).
 
     Raises: ForbiddenError, NotFoundError, ValidationError, ConflictError, AppError
     """
@@ -569,18 +698,12 @@ def gerar_viagem(user_id: str, data_input: dict) -> Viagem:
 
     if rota.prefeitura_id != user.prefeitura_id:
         raise ForbiddenError("Acesso negado")
+    # The form sends no driver: without the route's default the trip was created with nobody.
+    motorista_id = motorista_id or rota.motorista_padrao_id
     exigir_motorista_e_onibus_da_prefeitura(user.prefeitura_id, motorista_id, None)
 
     dia_semana = _get_dia_semana_enum(data_viagem)
-
-    horario_selecionado = (
-        db.session.query(HorarioRota)
-        .join(DiasOperacao)
-        .filter(HorarioRota.rota_id == rota.id, DiasOperacao.dia == dia_semana)
-        .first()
-    )
-    if not horario_selecionado:
-        raise NotFoundError(f"Horário não encontrado para a rota {rota.nome} no dia {dia_semana}")
+    horario_selecionado = _resolver_horario(rota, dia_semana, data_input.get("horario_rota_id"))
 
     existente = (
         db.session.query(Viagem.id)
@@ -592,6 +715,8 @@ def gerar_viagem(user_id: str, data_input: dict) -> Viagem:
             f"Viagem já gerada para este dia/horário: {data_viagem} {horario_selecionado.horario_saida.strftime('%H:%M')}"
         )
 
+    exigir_alocacao_possivel(data_viagem, horario_selecionado, motorista_id, rota.veiculo_padrao_id)
+
     with transactional(db.session):
         nova_viagem = Viagem(
             data=data_viagem,
@@ -601,7 +726,7 @@ def gerar_viagem(user_id: str, data_input: dict) -> Viagem:
             status=StatusViagem.AGENDADA,
         )
         db.session.add(nova_viagem)
-        db.session.flush()  # ensure nova_viagem.id
+        db.session.flush()
 
         _popular_dados_da_viagem(nova_viagem, rota, horario_selecionado)
 
@@ -623,25 +748,33 @@ def gerar_viagens_em_lote(user_id: str, data_viagem: date) -> dict[str, Any]:
     }
 
     with transactional(db.session):
+        travar_onibus_e_motoristas(
+            [r.veiculo_padrao_id for r in rotas], [r.motorista_padrao_id for r in rotas]
+        )
         for rota in rotas:
-            criadas = _criar_viagens_da_rota_no_dia(rota, data_viagem)
+            criadas, puladas = _criar_viagens_da_rota_no_dia(rota, data_viagem)
             relatorio["viagens_criadas"] += len(criadas)
-            relatorio["detalhes"].extend(criadas)
+            relatorio["detalhes"].extend(criadas + puladas)
 
         return relatorio
 
 
-def _criar_viagens_da_rota_no_dia(rota: Rota, data_viagem: date) -> list[str]:
-    """Cria as viagens que faltam da rota naquele dia. Devolve uma linha por viagem criada."""
+def _criar_viagens_da_rota_no_dia(rota: Rota, data_viagem: date) -> tuple[list[str], list[str]]:
+    """Creates the route's missing trips for that day. Returns one row per trip created or skipped.
+
+    An impossible trip is skipped and reported; it doesn't sink the day's batch.
+    """
     dia_semana = _get_dia_semana_enum(data_viagem)
     horarios_validos = (
         db.session.query(HorarioRota)
         .join(DiasOperacao)
         .filter(HorarioRota.rota_id == rota.id, DiasOperacao.dia == dia_semana)
+        .order_by(HorarioRota.horario_saida, HorarioRota.id)
         .all()
     )
 
     criadas: list[str] = []
+    puladas: list[str] = []
     for horario in horarios_validos:
         existe = (
             db.session.query(Viagem.id)
@@ -652,8 +785,18 @@ def _criar_viagens_da_rota_no_dia(rota: Rota, data_viagem: date) -> list[str]:
             continue
 
         try:
-            # Savepoint: se outro processo criou a mesma viagem agora (job e gestor ao
-            # mesmo tempo), a restrição única recusa e só esta é pulada, não o dia todo.
+            exigir_alocacao_possivel(
+                data_viagem, horario, rota.motorista_padrao_id, rota.veiculo_padrao_id
+            )
+        except (ValidationError, ConflictError) as e:
+            linha = f"Viagem pulada: {rota.nome} - {horario.horario_saida}: {e.message}"
+            logger.warning(linha)
+            puladas.append(linha)
+            continue
+
+        try:
+            # Savepoint: if another process just created the same trip (job and gestor at once),
+            # the unique constraint rejects it and only this one is skipped, not the whole day.
             with db.session.begin_nested():
                 nova_viagem = Viagem(
                     data=data_viagem,
@@ -671,13 +814,13 @@ def _criar_viagens_da_rota_no_dia(rota: Rota, data_viagem: date) -> list[str]:
 
         criadas.append(f"Viagem criada: {rota.nome} - {horario.horario_saida}")
 
-    return criadas
+    return criadas, puladas
 
 
 def gerar_viagens_da_rota(rota_id: Any, dias_futuros: int = 14) -> int:
-    """Gera as viagens de uma rota para hoje e os próximos dias. Quem chama já checou a permissão.
+    """Creates a route's trips for today and the next days. The caller already checked permission.
 
-    Usada quando a rota nasce e quando ganha horário, para ela não esperar o job semanal.
+    Used when the route is created and when it gets a schedule, so it doesn't wait for the weekly job.
     """
     rota = db.session.get(Rota, rota_id)
     if rota is None:
@@ -687,7 +830,8 @@ def gerar_viagens_da_rota(rota_id: Any, dias_futuros: int = 14) -> int:
     total = 0
     with transactional(db.session):
         for i in range(dias_futuros):
-            total += len(_criar_viagens_da_rota_no_dia(rota, hoje + timedelta(days=i)))
+            criadas, _ = _criar_viagens_da_rota_no_dia(rota, hoje + timedelta(days=i))
+            total += len(criadas)
     return total
 
 
@@ -699,13 +843,12 @@ def list_viagens_motorista(
     viagem_id: Any = None,
     rota_id: Any = None,
 ) -> list[Viagem]:
-    """Viagens do motorista, em páginas.
+    """Driver's trips, paginated.
 
-    `periodo="proximas"`: em andamento, mais agendadas e canceladas de ontem em diante (ontem
-    ainda pode estar aberta), da mais perto para a mais longe. `periodo="historico"`: feitas,
-    canceladas e agendadas de dias que já passaram, da mais recente para a mais antiga. Sem
-    `periodo` vem tudo, da mais recente para a mais antiga. `viagem_id` restringe a uma viagem
-    (sempre só entre as do próprio motorista).
+    `periodo="proximas"`: running, plus scheduled and cancelled from yesterday on (yesterday
+    may still be open), nearest first. `periodo="historico"`: done, cancelled and scheduled
+    from past days, newest first. Without `periodo`, everything, newest first. `viagem_id`
+    limits it to one trip (always among the driver's own).
     """
     hoje = date.today()
     ainda_aberta = and_(
@@ -743,13 +886,13 @@ def list_viagens_motorista(
 
 
 def _exigir_viagem_da_prefeitura(user: User, viagem: Viagem) -> None:
-    """404 quando a viagem não é da prefeitura do usuário (a dona é a da rota)."""
+    """404 when the trip isn't from the user's prefeitura (the owner is the route's)."""
     if viagem.horario_rota is None or viagem.horario_rota.rota.prefeitura_id != user.prefeitura_id:
         raise NotFoundError("Viagem não encontrada")
 
 
 def calcular_km_percorrido(viagem_id: Any) -> float:
-    """Soma a distância entre os pontos de GPS da viagem, em km."""
+    """Sums the distance between the trip's GPS points, in km."""
     rastros = (
         TelemetriaViagem.query.filter_by(viagem_id=viagem_id)
         .order_by(TelemetriaViagem.timestamp.asc())
@@ -769,7 +912,14 @@ def calcular_km_percorrido(viagem_id: Any) -> float:
 def controlar_viagem(user_id: str, viagem_id: str, data: dict[str, Any]) -> Viagem:
     """Start or finish a trip. Expects schema-validated payload with 'acao'."""
     user = db.session.get(User, user_id)
-    # Trava a linha: dois INICIAR ou INICIAR e CANCELAR ao mesmo tempo passam um de cada vez.
+    acao = data.get("acao")
+    recursos = None
+    if acao == "INICIAR":
+        atual = db.session.get(Viagem, viagem_id)
+        if atual:
+            recursos = (atual.veiculo_id, atual.motorista_id)
+            travar_onibus_e_motoristas([atual.veiculo_id], [atual.motorista_id])
+    # Lock the row: two INICIAR, or INICIAR and CANCELAR at once, go one at a time.
     viagem = db.session.get(Viagem, viagem_id, with_for_update=True, populate_existing=True)
 
     if not user:
@@ -784,12 +934,10 @@ def controlar_viagem(user_id: str, viagem_id: str, data: dict[str, Any]) -> Viag
     if user.role == UserRole.MOTORISTA and viagem.motorista_id != user.id:
         raise ForbiddenError("Esta viagem não pertence a você")
 
-    acao = data.get("acao")
-
     with transactional(db.session):
         if acao == "INICIAR":
-            # O ônibus pode ser consertado a tempo: iniciar a viagem cancelada de hoje desfaz o
-            # cancelamento. Cancelada de outro dia continua recusada.
+            # The bus may get fixed in time: starting today's cancelled trip undoes the cancellation.
+            # A cancelled trip from another day is still refused.
             era_cancelada = viagem.status == StatusViagem.CANCELADA
             if era_cancelada and viagem.data != date.today():
                 raise ValidationError("Só dá para retomar uma viagem cancelada no próprio dia")
@@ -799,6 +947,36 @@ def controlar_viagem(user_id: str, viagem_id: str, data: dict[str, Any]) -> Viag
                 )
             if viagem.data > date.today():
                 raise ValidationError("A viagem só pode ser iniciada no dia dela")
+            if (viagem.veiculo_id, viagem.motorista_id) != recursos:
+                raise ConflictError("A viagem trocou de motorista ou ônibus agora; tente de novo")
+            if era_cancelada:
+                # Cancelling freed the driver and bus; another trip may have taken the slot.
+                exigir_sem_sobreposicao(
+                    viagem.data,
+                    viagem.horario_rota,
+                    viagem.motorista_id,
+                    viagem.veiculo_id,
+                    viagem.id,
+                )
+            mesmo_recurso = _mesmo_recurso(viagem.motorista_id, viagem.veiculo_id)
+            ocupado = mesmo_recurso and (
+                db.session.query(Viagem.motorista_id)
+                .filter(
+                    Viagem.status == StatusViagem.EM_ANDAMENTO,
+                    Viagem.id != viagem.id,
+                    or_(*mesmo_recurso),
+                )
+                .first()
+            )
+            if ocupado:
+                quem = (
+                    "O motorista"
+                    if viagem.motorista_id and ocupado.motorista_id == viagem.motorista_id
+                    else "O ônibus"
+                )
+                raise ConflictError(
+                    f"{quem} já está em outra viagem em andamento; finalize-a antes de iniciar esta"
+                )
             viagem.status = StatusViagem.EM_ANDAMENTO
             viagem.inicio_real = datetime.now(UTC)
 
@@ -822,7 +1000,7 @@ def controlar_viagem(user_id: str, viagem_id: str, data: dict[str, Any]) -> Viag
 
             viagem.km_real = calcular_km_percorrido(viagem.id)
         elif acao == "MARCAR_REALIZADA":
-            # Viagem que passou do horário sem ser registrada no app: o motorista confirma que foi feita.
+            # A trip past its time that wasn't recorded in the app: the driver confirms it happened.
             cancelada_pelo_prazo = (
                 viagem.status == StatusViagem.CANCELADA
                 and viagem.motivo_cancelamento == MOTIVO_NAO_REALIZADA
@@ -876,7 +1054,7 @@ def list_viagens_gestor(user_id: str, filters: dict[str, Any]) -> list[Viagem]:
 
 
 def adicionar_ponto_na_viagem(user_id: str, viagem_id: str, data: dict[str, Any]) -> Viagem:
-    """Motorista acrescenta uma parada só nesta viagem em andamento (a rota não muda)."""
+    """Driver adds a stop to this running trip only (the route doesn't change)."""
     user = db.session.get(User, user_id)
     if not user or user.role != UserRole.MOTORISTA:
         raise ForbiddenError("Apenas motoristas podem adicionar pontos à viagem")
@@ -906,7 +1084,7 @@ def adicionar_ponto_na_viagem(user_id: str, viagem_id: str, data: dict[str, Any]
             db.session.add(ponto)
             db.session.flush()
 
-        # A chave de ViagemPonto é (viagem, ponto): o mesmo ponto não entra duas vezes (409).
+        # ViagemPonto's key is (trip, stop): the same stop can't go in twice (409).
         for parada in viagem.pontos_visitados:
             if parada.ponto_id == ponto.id:
                 raise ConflictError("Este ponto já faz parte da viagem")
@@ -914,7 +1092,7 @@ def adicionar_ponto_na_viagem(user_id: str, viagem_id: str, data: dict[str, Any]
         if data.get("posicao", "proxima") == "fim":
             nova_ordem = len(viagem.pontos_visitados) + 1
         else:
-            # Logo depois da última parada visitada; as não visitadas descem uma posição.
+            # Right after the last visited stop; the unvisited ones move down one position.
             ultima_visitada = 0
             for parada in viagem.pontos_visitados:
                 if parada.visitado and parada.ordem > ultima_visitada:
@@ -938,9 +1116,9 @@ def adicionar_ponto_na_viagem(user_id: str, viagem_id: str, data: dict[str, Any]
     return viagem
 
 
-# Chegada "auto" vem do GPS do aparelho: só vale perto do ponto.
+# An "auto" arrival comes from the device GPS: only valid near the stop.
 DISTANCIA_MAX_CHEGADA_AUTO_M = 150
-# Chegada antiga já não serve de aviso aos alunos; só atualiza o progresso.
+# An old arrival is no longer useful as a notice to students; it only updates progress.
 JANELA_AVISO_CHEGADA = timedelta(minutes=10)
 TOLERANCIA_RELOGIO = timedelta(minutes=5)
 IDADE_MAXIMA_CHEGADA = timedelta(hours=24)
@@ -949,7 +1127,7 @@ IDADE_MAXIMA_CHEGADA = timedelta(hours=24)
 def _motivo_de_rejeicao_da_chegada(
     evento: dict[str, Any], paradas: dict[Any, ViagemPonto], agora: datetime
 ) -> str | None:
-    """Devolve por que o evento não pode ser aceito, ou None quando está tudo certo."""
+    """Returns why the event can't be accepted, or None when it's fine."""
     parada = paradas.get(evento["ponto_id"])
     if parada is None:
         return "ponto_fora_da_viagem"
@@ -972,10 +1150,10 @@ def _motivo_de_rejeicao_da_chegada(
 
 
 def registrar_chegadas(user_id: str, viagem_id: str, eventos: list[dict[str, Any]]) -> dict:
-    """Marca os pontos que o app do motorista viu o ônibus alcançar, em lote.
+    """Marks, in batch, the stops the driver's app saw the bus reach.
 
-    Idempotente: repetir um evento não muda nada, e vale a chegada mais antiga. Aceita
-    viagem em andamento ou finalizada, porque o app pode enviar a fila depois do fim.
+    Idempotent: repeating an event changes nothing, and the earliest arrival wins. Accepts
+    running or finished trips, because the app may send its queue after the end.
     """
     user = db.session.get(User, user_id)
     if not user or user.role != UserRole.MOTORISTA:
@@ -1021,7 +1199,7 @@ def registrar_chegadas(user_id: str, viagem_id: str, eventos: list[dict[str, Any
             if evento["origem"] != "conferencia":
                 novas.append((parada, evento["detectado_em"]))
 
-    # Só avisa quem está esperando agora: chegada antiga ou viagem encerrada não gera aviso.
+    # Only notify who is waiting now: an old arrival or a finished trip sends no notice.
     if viagem.status == StatusViagem.EM_ANDAMENTO:
         for parada, detectado_em in novas:
             if agora - detectado_em > JANELA_AVISO_CHEGADA:
@@ -1050,7 +1228,7 @@ def registrar_chegadas(user_id: str, viagem_id: str, eventos: list[dict[str, Any
 
 
 def _alunos_da_viagem_a_avisar(viagem: Viagem) -> list[Any]:
-    """Todos os alunos inscritos na rota da viagem, mais quem confirmou e já saiu da rota."""
+    """Every student subscribed to the trip's route, plus those who confirmed and left the route."""
     ids: list[Any] = []
     for inscricao in RotaAluno.query.filter_by(rota_id=viagem.horario_rota.rota_id).all():
         ids.append(inscricao.aluno_id)
@@ -1061,11 +1239,11 @@ def _alunos_da_viagem_a_avisar(viagem: Viagem) -> list[Any]:
 
 
 def cancelar_viagem(user_id: str, viagem_id: str, motivo: str | None = None) -> dict[str, Any]:
-    """Cancela uma viagem. Gestor cancela qualquer uma da prefeitura; motorista, só a sua.
+    """Cancels a trip. A gestor cancels any trip in the prefeitura; a driver, only their own.
 
-    Todos os alunos inscritos na rota são avisados, tenham confirmado ou não, e o motivo fica
-    gravado na viagem para o aluno ver ao abrir. Quem não cancelou também é avisado: o motorista
-    quando o gestor cancela, e os gestores da prefeitura quando o motorista cancela.
+    Every student subscribed to the route is notified, confirmed or not, and the reason is saved
+    on the trip for the student to see. Whoever didn't cancel is notified too: the driver when
+    the gestor cancels, and the prefeitura's gestores when the driver cancels.
     """
     user = db.session.get(User, user_id)
     if not user or user.role not in (UserRole.GESTOR, UserRole.MOTORISTA):
@@ -1130,7 +1308,7 @@ def cancelar_viagem(user_id: str, viagem_id: str, motivo: str | None = None) -> 
 
 
 def _info_observadores(viagem: Viagem, agora: datetime) -> dict:
-    """Diz ao motorista se alguém consultou a posição dentro da janela."""
+    """Tells the driver whether someone checked the position within the window."""
     solicitada = viagem.localizacao_solicitada_em
     observadores = False
     if solicitada is not None:
@@ -1155,7 +1333,7 @@ def _pedir_localizacao_ao_motorista(viagem: Viagem) -> None:
 
 
 def atualizar_localizacao(user_id: str, viagem_id: str, data: dict) -> dict:
-    """Atualiza o GPS do motorista, salva telemetria e engatilha o Auto-Checkin."""
+    """Updates the driver's GPS, saves telemetry and triggers the auto check-in."""
     user = db.session.get(User, user_id)
     if not user or user.role != UserRole.MOTORISTA:
         raise ForbiddenError("Apenas motoristas podem enviar localização em tempo real")
@@ -1224,7 +1402,6 @@ def atualizar_localizacao(user_id: str, viagem_id: str, data: dict) -> dict:
             job_id = f"checkin_{viagem.id}_{conf.aluno_id}"
 
             if not scheduler.get_job(job_id):
-
                 scheduler.add_job(
                     id=job_id,
                     func=realizar_auto_checkin,
@@ -1248,10 +1425,13 @@ def atualizar_localizacao(user_id: str, viagem_id: str, data: dict) -> dict:
     }
 
 
-def obter_localizacao_onibus(user_id: str, viagem_id: str) -> dict:
+def obter_localizacao_onibus(user_id: str, viagem_id: str, sem_erro: bool = False) -> dict:
     """
-    Retorna a localização atual do ônibus (GPS do motorista) para uma viagem em andamento.
-    Aluno (confirmado na viagem) ou motorista da viagem podem consultar.
+    Returns the bus's current location (the driver's GPS) for a trip in progress.
+    A student (confirmed on the trip) or the trip's driver may query it.
+
+    A trip not in progress answers 400; with sem_erro it answers 200 without a position, after
+    checking access. Opt-in because old apps treat every 200 as a position.
     """
     user = db.session.get(User, user_id)
     if not user:
@@ -1261,7 +1441,8 @@ def obter_localizacao_onibus(user_id: str, viagem_id: str) -> dict:
     if not viagem:
         raise NotFoundError("Viagem não encontrada")
 
-    if viagem.status != StatusViagem.EM_ANDAMENTO:
+    fora_de_andamento = viagem.status != StatusViagem.EM_ANDAMENTO
+    if fora_de_andamento and not sem_erro:
         raise ValidationError(
             "A localização do ônibus só está disponível enquanto a viagem está em andamento."
         )
@@ -1280,18 +1461,21 @@ def obter_localizacao_onibus(user_id: str, viagem_id: str) -> dict:
             "Apenas alunos confirmados ou o motorista podem consultar a localização do ônibus."
         )
 
-    # A consulta do próprio motorista não conta como observador.
+    if fora_de_andamento:
+        # No position, nothing to observe: don't mark an observer or wake the driver's app.
+        return {"latitude": None, "longitude": None, "atualizado_em": None, "pontos_visitados": []}
+
+    # The driver's own query doesn't count as an observer.
     if user.role != UserRole.MOTORISTA:
         agora = datetime.now(UTC)
         eram_observadores = _info_observadores(viagem, agora)["observadores"]
         viagem.localizacao_solicitada_em = agora
         db.session.commit()
-        # Transição sem observador -> com observador: acorda o app do motorista.
+        # Going from no observer to an observer: wake the driver's app.
         if not eram_observadores:
             _pedir_localizacao_ao_motorista(viagem)
 
-    # Paradas em que o motorista já chegou (confirmadas por ele ou detectadas): o app do aluno usa
-    # isto para saber qual é a próxima parada, sem pedir outra rota.
+    # The student app uses the visited stops to know which one is next.
     pontos_visitados: list[str] = []
     for parada in viagem.pontos_visitados:
         if parada.visitado:
@@ -1346,12 +1530,12 @@ def atualizar_localizacao_aluno(user_id: str, viagem_id: str, data: dict) -> dic
 
 def gerar_viagens_periodo(gestor_id: str, dias_futuros: int = 14) -> int:
     """
-    Função centralizada para gerar viagens em lote para os próximos N dias.
-    Pode ser chamada tanto por Jobs em background quanto por ações de usuário.
+    Central function to generate trips in bulk for the next N days.
+    It can be called both by background jobs and by user actions.
 
-    Retorna o total de viagens criadas. Cada dia é isolado: uma falha em um dia
-    não impede os seguintes, já que antes um erro no dia 3 abortava os outros
-    11 em silêncio e o job ainda registrava sucesso.
+    Returns the total number of trips created. Each day is isolated: a failure on one day
+    does not stop the following ones, since before an error on day 3 silently aborted the
+    other 11 and the job still logged success.
     """
     hoje = date.today()
     total = 0

@@ -1,4 +1,4 @@
-"""Telemetria de uso: recebe lote, limpa o que não pode ficar, exige login e apaga o antigo."""
+"""Usage telemetry: takes a batch, cleans what can't be kept, requires login and deletes old data."""
 
 from datetime import UTC, datetime, timedelta
 
@@ -25,7 +25,7 @@ def test_grava_evento_valido_com_papel_e_contexto(aluno, _db):
     r = _enviar(
         aluno, [{"tipo": "tela", "nome": "DashboardAluno", "props": {"ms": 340}, "em": agora_ms}]
     )
-    # nome em maiúsculas é recusado: o app manda em minúsculas
+    # an uppercase name is refused: the app sends lowercase
     assert r.get_json() == {"aceitos": 0, "descartados": 1}
 
     r = _enviar(

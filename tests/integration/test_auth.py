@@ -53,7 +53,7 @@ def _token_reset(_db, user_id):
 
 @pytest.mark.integration
 def test_reset_nao_serve_mais_pagina_html(client):
-    # A tela de redefinir senha é do app (/redefinir-senha/<token>); a API só recebe o POST.
+    # The reset-password screen belongs to the app (/redefinir-senha/<token>); the API only gets the POST.
     assert client.get("/v1/auth/reset-password?token=abc").status_code == 405
 
 
@@ -107,7 +107,7 @@ def test_reset_password_token_invalido_mantem_mensagem_de_link(client):
 
 @pytest.mark.integration
 def test_login_ignora_espacos_nas_pontas_da_senha(client, gestor):
-    """Os hashes gravados são da senha sem espaços nas pontas: o login também tira os espaços."""
+    """Stored hashes are of the password without surrounding spaces: login strips them too."""
     r = client.post(
         "/v1/auth/login", json={"email": gestor.user.email, "password": " StrongPass123! "}
     )

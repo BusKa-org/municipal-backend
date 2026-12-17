@@ -1,8 +1,8 @@
-"""Entrypoint do container de scheduler: roda os jobs de background, sem HTTP.
+"""Scheduler container entrypoint: runs the background jobs, no HTTP.
 
-A API sobe com 4 workers do gunicorn; se cada um iniciasse o próprio scheduler,
-as notificações sairiam duplicadas. Por isso os jobs vivem aqui, em um processo
-só, e os workers da API sobem com RUN_SCHEDULER desligado.
+The API runs 4 gunicorn workers; if each started its own scheduler, notifications
+would go out duplicated. So the jobs live here, in a single process, and the API
+workers start with RUN_SCHEDULER off.
 """
 
 from buska_core.scheduler import run_scheduler_forever

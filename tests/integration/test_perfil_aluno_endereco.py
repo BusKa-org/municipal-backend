@@ -1,4 +1,4 @@
-"""PUT /alunos/me e leitura do endereço de moradia (Endereco.aluno_id)."""
+"""PUT /alunos/me and reading the home address (Endereco.aluno_id)."""
 
 import pytest
 
@@ -22,7 +22,7 @@ CHAVES = {"logradouro", "numero", "bairro", "cidade", "estado", "cep", "compleme
 
 @pytest.fixture()
 def aluno(_db, aluno):
-    """A fixture base nasce PENDING_SIGNUP, que exige cadastro completo no PUT."""
+    """The base fixture starts as PENDING_SIGNUP, which requires a complete sign-up on PUT."""
     aluno.user.status = UserStatus.ACTIVE
     _db.session.commit()
     return aluno

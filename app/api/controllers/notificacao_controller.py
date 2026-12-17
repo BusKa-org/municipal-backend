@@ -12,7 +12,7 @@ notificacao_input_model = get_notificacao_input_model(api)
 
 
 class NotificacaoListaQuerySchema(Schema):
-    """GET /notificacoes?limit=..&offset=..&estado=todas|nao_lidas|lidas (mais novos primeiro)."""
+    """GET /notificacoes?limit=..&offset=..&estado=todas|nao_lidas|lidas (newest first)."""
 
     limit = fields.Integer(load_default=30, validate=validate.Range(min=1, max=100))
     offset = fields.Integer(load_default=0, validate=validate.Range(min=0))

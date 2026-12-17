@@ -7,8 +7,8 @@ from app.tasks.jobs import registrar_jobs
 
 REPO_ROOT = Path(__file__).parents[2]
 
-# Variáveis que precisam chegar aos containers de produção. A ausência de
-# FLASK_ENV foi a causa raiz do scheduler nunca ter rodado na VM.
+# Variables that must reach the production containers. Missing FLASK_ENV was the
+# root cause of the scheduler never running on the VM.
 ENV_OBRIGATORIAS = [
     "FLASK_ENV",
     "TZ",
@@ -31,7 +31,7 @@ JOBS_ESPERADOS = {
 
 @pytest.fixture()
 def sched():
-    # Nunca iniciado: os jobs ficam na lista de pendentes, que get_jobs() também devolve.
+    # Never started: the jobs sit in the pending list, which get_jobs() also returns.
     scheduler = BackgroundScheduler()
     registrar_jobs(scheduler.add_job)
     return scheduler
@@ -42,7 +42,7 @@ def test_registra_todos_os_jobs(sched):
 
 
 def test_geracao_de_viagens_roda_todo_dia(sched):
-    """Job idempotente com janela de 14 dias: diário se recupera de execução perdida."""
+    """Idempotent job with a 14-day window: running daily recovers from a missed run."""
     trigger = sched.get_job("job_viagens_semanais").trigger
     campos = {campo.name: str(campo) for campo in trigger.fields}
     assert campos["day_of_week"] == "*"
@@ -52,8 +52,8 @@ def test_geracao_de_viagens_roda_todo_dia(sched):
 
 
 def test_compose_de_producao_repassa_env_obrigatorias():
-    # Leitura como texto, sem dependência de yaml. Trocar por yaml.safe_load
-    # se um dia for preciso afirmar coisas por serviço.
+    # Read as text, no yaml dependency. Switch to yaml.safe_load if we ever need to assert
+    # things per service.
     texto = (REPO_ROOT / "docker-compose.prod.yml").read_text()
 
     ausentes = [chave for chave in ENV_OBRIGATORIAS if f"{chave}:" not in texto]

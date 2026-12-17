@@ -1,21 +1,19 @@
-"""
-A criação de rota não pode vincular pontos de outra prefeitura.
+"""Creating a route must not link stops from another prefeitura.
 
-`add_ponto` já rejeita pontos de prefeitura diferente, mas `create_rota`
-aceitava qualquer `ponto_id` existente. Como o endpoint recebe o ID cru do
-cliente, um gestor podia montar uma rota apontando para os pontos de outro
-município — vazando coordenadas de embarque entre tenants.
+`add_ponto` already rejected stops from a different prefeitura, but `create_rota`
+accepted any existing `ponto_id`. Since the endpoint takes the raw ID from the client,
+a gestor could build a route pointing at another municipality's stops, leaking
+boarding coordinates across tenants.
 
-**Decisão revista em 2026-08-16.** Este arquivo nasceu escolhendo
-ignorar silenciosamente e seguir com o restante da rota. Depois que uma
-correção fez o `add_ponto` levantar erro, as duas escritas de ponto do
-módulo passaram a recusar de formas diferentes: uma respondia sucesso sem o
-ponto, a outra abortava. A mesma ação dava resultado diferente conforme o
+**Decision revised on 2026-08-16.** This file first chose to silently ignore the stop
+and carry on with the rest of the route. After a fix made `add_ponto` raise, the
+module's two stop writes refused in different ways: one answered success without the
+stop, the other aborted. The same action gave a different result depending on the
 endpoint.
 
-O empate foi desfeito para o lado de falhar, pelo mesmo motivo daquela
-correção: o front mostra sucesso e o ponto some na próxima carga, então o
-usuário não tem como saber. Os testes abaixo foram reescritos junto.
+The tie was broken towards failing, for the same reason as that fix: the frontend
+shows success and the stop vanishes on the next load, so the user can't tell. The
+tests below were rewritten with it.
 """
 
 import pytest
@@ -49,7 +47,7 @@ def test_create_rota_recusa_ponto_de_outra_prefeitura(gestor, _db, ponto_de_outr
 
 
 def test_create_rota_vincula_ponto_da_propria_prefeitura(gestor, _db, ponto):
-    """Controle: a guarda nova não pode derrubar o caminho legítimo."""
+    """Control: the new guard must not break the legitimate path."""
     resp = gestor.client.post(
         "/v1/rotas/",
         json={
@@ -70,11 +68,11 @@ def test_create_rota_vincula_ponto_da_propria_prefeitura(gestor, _db, ponto):
 def test_create_rota_mista_falha_inteira_em_vez_de_aceitar_parcial(
     gestor, _db, ponto, ponto_de_outra_prefeitura
 ):
-    """Um ponto alheio na lista aborta a criação inteira.
+    """One foreign stop in the list aborts the whole creation.
 
-    Este teste era o oposto: afirmava que os pontos válidos sobreviviam ao
-    descarte do alheio. A troca é a parte visível da decisão, e é o caso a
-    revisitar se ela for revertida.
+    This test used to say the opposite: that the valid stops survived dropping the
+    foreign one. The change is the visible part of the decision, and the case to revisit
+    if it is reverted.
     """
     resp = gestor.client.post(
         "/v1/rotas/",

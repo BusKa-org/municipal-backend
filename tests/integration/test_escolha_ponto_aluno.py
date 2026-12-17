@@ -1,4 +1,4 @@
-"""Escolha dos pontos ao confirmar presença: IDA, VOLTA, CIRCULAR, lembrar e agenda."""
+"""Picking stops when confirming presence: IDA, VOLTA, CIRCULAR, remembering and agenda."""
 
 from datetime import date, time, timedelta
 
@@ -236,7 +236,7 @@ def test_circular_usa_os_padroes_quando_o_corpo_nao_traz(
     assert _confirmar(cenario, viagem).status_code == 200
 
 
-# ─── cancelar ───────────────────────────────────────────────────────────────
+# ─── cancel ─────────────────────────────────────────────────────────────────
 
 
 def test_cancelar_nao_apaga_padroes(_db, cenario, rota, motorista, ponto):
@@ -307,7 +307,7 @@ def test_agenda_confirmada_traz_os_pontos_do_registro(
     assert item["ponto_destino_id"] == str(ponto_instituicao.id)
 
 
-# ─── Pontos lembrados por horário: embarque e desembarque livres em qualquer sentido ─────────────
+# ─── Stops remembered per schedule: free boarding and drop-off in either direction ───────────
 
 
 def test_ida_aceita_desembarque_diferente_da_instituicao(
@@ -363,7 +363,7 @@ def test_lembrado_por_horario_vira_sugestao_e_confirma_sem_corpo(
     assert item["ponto_destino_id"] == str(ponto_b.id)
     assert item["precisa_escolher_ponto"] is False
 
-    # Outra viagem do mesmo horário usa o que ficou lembrado.
+    # Another trip of the same schedule uses what was remembered.
     segunda = Viagem(
         data=date.today() + timedelta(days=4),
         horario_rota_id=primeira.horario_rota_id,
@@ -407,7 +407,7 @@ def test_cada_horario_lembra_o_seu(_db, cenario, rota, motorista, ponto, ponto_b
         ponto_desembarque_id=str(ponto.id),
         lembrar_escolha=True,
     )
-    # Viagens novas, ainda não confirmadas: a sugestão vem do que cada horário lembrou.
+    # New trips, not confirmed yet: the suggestion comes from what each schedule remembered.
     manha_depois = _outra_viagem_do_horario(_db, manha, motorista, dias=10)
     tarde_depois = _outra_viagem_do_horario(_db, tarde, motorista, dias=10)
 

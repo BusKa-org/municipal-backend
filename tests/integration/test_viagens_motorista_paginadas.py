@@ -1,4 +1,4 @@
-"""GET /viagens/minhas (motorista) com periodo, limit, offset e viagem_id."""
+"""GET /viagens/minhas (driver) with periodo, limit, offset and viagem_id."""
 
 from datetime import date, timedelta
 
@@ -51,7 +51,7 @@ def test_proximas_vem_da_mais_perto_para_a_mais_longe(motorista, viagens):
 def test_historico_vem_do_mais_recente_para_o_mais_antigo(motorista, viagens):
     resp = motorista.client.get(f"{URL}?periodo=historico")
 
-    # A de ontem ainda aberta aparece nas duas listas: o app decide se vira "não realizada".
+    # Yesterday's still-open trip shows in both lists: the app decides if it becomes "não realizada".
     chaves = ("cancelada_futura", "ontem_aberta", "antiga_perdida", "antiga_feita")
     esperado = [viagens[k].id for k in chaves]
     assert _ids(resp) == [str(i) for i in esperado]

@@ -1,4 +1,4 @@
-"""Nenhuma resposta pode vazar a representação Python de um enum ("SentidoViagem.IDA")."""
+"""No response may leak an enum's Python repr ("SentidoViagem.IDA")."""
 
 import pytest
 

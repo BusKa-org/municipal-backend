@@ -1,6 +1,5 @@
 """Input validation utilities for enhanced security."""
 
-# app/schemas/validators.py
 import re
 import uuid
 
@@ -57,12 +56,11 @@ def validate_optional_cpf(value: str | None, field_name: str = "CPF") -> str | N
     """
     if not value:
         return None
-
     return validate_cpf(value, field_name)
 
 
 def validate_cpf(value: str, field_name: str = "CPF") -> str:
-    """buska_core.validation.validate_cpf, com o erro no formato do Marshmallow."""
+    """buska_core.validation.validate_cpf, with the error in Marshmallow's format."""
     if not value:
         raise MarshmallowValidationError(f"{field_name} não pode ser vazio")
     try:
@@ -86,7 +84,6 @@ def validate_optional_phone(value: str | None, field_name: str = "Telefone") -> 
     """
     if not value:
         return None
-
     return validate_phone(value, field_name)
 
 

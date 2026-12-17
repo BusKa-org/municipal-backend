@@ -45,6 +45,12 @@ def register_models(api):
             "nome": fields.String(required=True, description="Nome da rota"),
             "motorista_padrao_id": fields.String(description="UUID do motorista padrão"),
             "veiculo_padrao_id": fields.String(description="UUID do veículo padrão"),
+            "duracao_estimada_minutos": fields.Integer(
+                description=(
+                    "Duração estimada da viagem em minutos (1 a 1440). Motorista e ônibus ficam "
+                    "ocupados da saída até saída + duração; nulo usa VIAGEM_DURACAO_PADRAO_MINUTOS"
+                )
+            ),
             "pontos": fields.List(
                 fields.Nested(rota_ponto_add_request), description="Pontos da rota"
             ),
@@ -54,17 +60,18 @@ def register_models(api):
         },
     )
 
-    # `pontos` e `horarios` foram removidos daqui: `update_rota` trata apenas
-    # nome, motorista_padrao_id e veiculo_padrao_id. Os dois têm endpoints
-    # próprios, `POST /rotas/{id}/pontos` e `POST /rotas/{id}/horarios`. O
-    # `RotaCreateRequest` acima segue documentando os dois, e ali é correto,
-    # porque o `create_rota` realmente os processa.
     rota_update_request = api.model(
         "RotaUpdateRequest",
         {
             "nome": fields.String(required=True, description="Nome da rota"),
             "motorista_padrao_id": fields.String(description="UUID do motorista padrão"),
             "veiculo_padrao_id": fields.String(description="UUID do veículo padrão"),
+            "duracao_estimada_minutos": fields.Integer(
+                description=(
+                    "Duração estimada da viagem em minutos (1 a 1440). Motorista e ônibus ficam "
+                    "ocupados da saída até saída + duração; nulo usa VIAGEM_DURACAO_PADRAO_MINUTOS"
+                )
+            ),
         },
     )
 
@@ -78,6 +85,9 @@ def register_models(api):
             "prefeitura_id": fields.String(description="UUID da prefeitura"),
             "municipio_nome": fields.String(description="Nome do município"),
             "municipio_uf": fields.String(description="UF do município"),
+            "duracao_estimada_minutos": fields.Integer(
+                description="Duração estimada da viagem em minutos; nulo usa o padrão"
+            ),
         },
     )
 

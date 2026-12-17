@@ -1,23 +1,21 @@
-"""Trava (pin) do contrato de erro de autorização — status, code e message.
+"""Pins the authorization error contract: status, code and message.
 
-Por que este arquivo existe
----------------------------
-As checagens de permissão hoje estão espalhadas pelos services e cada uma
-escreve a sua própria mensagem à mão. O mesmo "não pode" sai como
-"Acesso negado", "Acesso negado a este recurso" ou "Permissão negada"
-dependendo do arquivo que o desenvolvedor abriu naquele dia.
+Why this file exists
+--------------------
+Permission checks are spread across the services and each writes its own message by
+hand. The same "not allowed" comes out as "Acesso negado", "Acesso negado a este
+recurso" or "Permissão negada" depending on the file.
 
-A centralização futura da autorização em ``app/core/authz.py`` vai
-inevitavelmente reescrever essas mensagens. Este teste é uma
-*characterization test*: ele fotografa o que o cliente HTTP recebe HOJE, de
-forma que o diff dessa mudança mostre exatamente quais respostas mudaram, em
-vez de a mudança passar silenciosamente para o app.
+Centralizing authorization in ``app/core/authz.py`` will rewrite these messages. This
+is a characterization test: it captures what the HTTP client gets TODAY, so the diff
+of that change shows exactly which responses changed, instead of it reaching the app
+silently.
 
-Como usar quando essa centralização (ou qualquer mexida em autorização) quebrar isto
-------------------------------------------------------------------------------------
-A falha NÃO significa "o código está errado". Significa "o contrato visível
-mudou, confirme se era intencional". Se for intencional, atualize a tabela
-no mesmo commit — assim o histórico registra a quebra de contrato de API.
+When that centralization (or any authorization change) breaks this
+-------------------------------------------------------------------
+A failure does NOT mean "the code is wrong". It means "the visible contract changed,
+confirm it was intended". If it was, update the table in the same commit, so the
+history records the API contract break.
 """
 
 from __future__ import annotations
@@ -25,8 +23,8 @@ from __future__ import annotations
 import pytest
 from flask_jwt_extended import create_access_token
 
-# UUID sintaticamente válido que nunca existe no banco: exercita o caminho
-# "token bem formado, usuário sumiu" (usuário deletado / banco recriado).
+# A syntactically valid UUID that never exists in the database: exercises the
+# "well-formed token, user gone" path (deleted user / recreated database).
 GHOST_USER_ID = "02d895f4-35f2-49d4-818f-63fc75e8c48b"
 
 
@@ -37,13 +35,13 @@ def ghost_headers(app):
     return {"Authorization": f"Bearer {token}"}
 
 
-# (caso, ator, método, path, status, code, message)
+# (case, actor, method, path, status, code, message)
 #
-# `path` aceita os placeholders {rota_id}, {ponto_id} e {onibus_id}.
+# `path` accepts the {rota_id}, {ponto_id} and {onibus_id} placeholders.
 AUTHZ_CONTRACT = [
-    # --- Gate de papel: "só gestor faz isso" -------------------------------
-    # Todos passam por user_service._get_gestor_or_403, cada um com a sua
-    # própria string. É este conjunto que a futura centralização tende a uniformizar.
+    # --- Role gate: "only gestor does this" ---------------------------------
+    # All go through user_service._get_gestor_or_403, each with its own string. This is
+    # the set a future centralization will likely unify.
     (
         "listar usuários exige gestor",
         "aluno",
@@ -89,9 +87,9 @@ AUTHZ_CONTRACT = [
         "FORBIDDEN",
         "Apenas gestores podem visualizar relatórios operacionais",
     ),
-    # --- Gate de papel escrito à mão ("Permissão negada") ------------------
-    # Mesma intenção do bloco acima, mas sem passar por _get_gestor_or_403 —
-    # por isso a mensagem é genérica e não diz o que faltou.
+    # --- Hand-written role gate ("Permissão negada") ------------------------
+    # Same intent as the block above, but without _get_gestor_or_403, so the message is
+    # generic and doesn't say what was missing.
     (
         "criar ponto exige gestor",
         "aluno",
@@ -110,10 +108,9 @@ AUTHZ_CONTRACT = [
         "FORBIDDEN",
         "Permissão negada",
     ),
-    # --- Isolamento entre prefeituras ("Acesso negado") --------------------
-    # Ator é gestor legítimo, mas de OUTRA prefeitura. Note que o recurso
-    # existe: a resposta é 403 e não 404, ou seja, a API confirma a
-    # existência do ID para quem não pode vê-lo.
+    # --- Isolation between prefeituras ("Acesso negado") --------------------
+    # The actor is a real gestor, but from ANOTHER prefeitura. The resource exists: the
+    # answer is 403, not 404, so the API confirms the ID exists to someone who can't see it.
     (
         "ler rota de outra prefeitura",
         "other_gestor",
@@ -159,8 +156,8 @@ AUTHZ_CONTRACT = [
         "FORBIDDEN",
         "Acesso negado a este recurso",
     ),
-    # --- Token válido, usuário inexistente ---------------------------------
-    # 404 (e não 401), porque a checagem é feita no service e não no JWT.
+    # --- Valid token, missing user ------------------------------------------
+    # 404 (not 401), because the check happens in the service, not in the JWT.
     (
         "usuário sumido — pontos",
         "ghost",
@@ -199,8 +196,8 @@ AUTHZ_CONTRACT = [
     ),
 ]
 
-# Bodies mínimos para as rotas de escrita, só para passar da desserialização
-# e chegar na checagem de permissão — que é o que estamos medindo.
+# Minimal bodies for the write routes, just enough to get past deserialization and
+# reach the permission check, which is what we measure.
 BODIES = {
     ("post", "/v1/pontos/"): {"nome": "Ponto", "latitude": -7.21, "longitude": -35.90},
     ("post", "/v1/rotas/"): {"nome": "Rota"},
@@ -212,11 +209,11 @@ BODIES = {
 def test_authz_error_contract(
     client, gestor, other_gestor, aluno, motorista, ghost_headers, rota, ponto, onibus
 ):
-    """Percorre a tabela inteira e reporta TODAS as divergências de uma vez.
+    """Walks the whole table and reports ALL mismatches at once.
 
-    Escolha deliberada: um único teste em vez de parametrize. Quando essas
-    mensagens forem centralizadas, o desenvolvedor quer ver a lista completa do
-    que mudou numa falha só, e não consertar 16 testes vermelhos um a um.
+    A single test instead of parametrize on purpose: when these messages get
+    centralized, the developer wants the full list of changes in one failure, not
+    16 red tests fixed one by one.
     """
     headers_por_ator = {
         "gestor": gestor.headers,
@@ -257,19 +254,19 @@ def test_authz_error_contract(
 
 @pytest.mark.integration
 def test_authz_falhas_conhecidas(client, aluno):
-    """Fotografa buracos REAIS de autorização que existem hoje.
+    """Captures REAL authorization holes that exist today.
 
-    ATENÇÃO: ao contrário do teste acima, o que está travado aqui NÃO é o
-    comportamento desejado. São falhas confirmadas, deixadas fora do escopo
-    deste PR (que é só de caracterização, sem mudança de comportamento).
+    WARNING: unlike the test above, what is pinned here is NOT the desired behaviour.
+    These are confirmed flaws, left out of scope of this PR (characterization only, no
+    behaviour change).
 
-    Quando cada uma for corrigida, este teste vai quebrar — e isso é o
-    sinal de sucesso. Remova o bloco correspondente junto com a correção.
+    As each one is fixed this test will break, and that is the sign of success. Remove
+    the matching block together with the fix.
     """
-    # Envelope de erro inconsistente: validação via reqparse do flask_restx
-    #    (@api.expect(parser, validate=True)) responde no formato do próprio
-    #    restx e não passa pelos @app.errorhandler. O cliente recebe 400 sem
-    #    `error.code`, quebrando o contrato garantido por test_error_contract.
+    # Inconsistent error envelope: validation through flask_restx reqparse
+    #    (@api.expect(parser, validate=True)) answers in restx's own format and skips
+    #    the @app.errorhandler handlers. The client gets a 400 without `error.code`,
+    #    breaking the contract guaranteed by test_error_contract.
     r = client.get("/v1/dashboard/relatorios/periodo", headers=aluno.headers)
     assert r.status_code == 400
     corpo = r.get_json() or {}

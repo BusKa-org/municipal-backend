@@ -25,9 +25,18 @@ class Rota(db.Model):
         UUID(as_uuid=True), db.ForeignKey("onibus.id", ondelete="SET NULL")
     )
 
+    # How long the trip holds the driver and bus. Null uses VIAGEM_DURACAO_PADRAO_MINUTOS.
+    duracao_estimada_minutos = db.Column(db.Integer, nullable=True)
+
     created_at = db.Column(db.DateTime(timezone=True), server_default=db.func.now())
     updated_at = db.Column(
         db.DateTime(timezone=True), server_default=db.func.now(), onupdate=db.func.now()
+    )
+
+    __table_args__ = (
+        db.CheckConstraint(
+            "duracao_estimada_minutos BETWEEN 1 AND 1440", name="ck_rota_duracao_estimada"
+        ),
     )
 
     prefeitura = relationship("Prefeitura")
@@ -56,7 +65,7 @@ class RotaPonto(db.Model):
     )
 
     ordem = db.Column(db.Integer, nullable=False)
-    # AMBOS, IDA ou VOLTA: em quais viagens da rota o ponto entra (CIRCULAR usa todos).
+    # AMBOS, IDA or VOLTA: which of the route's trips include the stop (CIRCULAR uses all).
     sentido = db.Column(db.String(10), nullable=False, default="AMBOS", server_default="AMBOS")
 
     __table_args__ = (
@@ -68,7 +77,7 @@ class RotaPonto(db.Model):
 
 
 def pontos_no_sentido(rota_pontos: list["RotaPonto"], sentido: Any) -> list["RotaPonto"]:
-    """Pontos da rota que valem num sentido. AMBOS vale sempre; CIRCULAR e sem sentido usam todos."""
+    """Route stops valid in one direction. AMBOS always applies; CIRCULAR and no direction use all."""
     sentido = getattr(sentido, "value", sentido)
     if sentido not in ("IDA", "VOLTA"):
         return list(rota_pontos)
@@ -121,8 +130,8 @@ class RotaAluno(db.Model):
     )
 
     data_inscricao = db.Column(db.DateTime, server_default=db.func.now())
-    # Escolhas que o aluno pediu para lembrar. Embarque padrão vale na ida, desembarque
-    # padrão na volta; o outro lado é sempre a instituição.
+    # Choices the student asked to remember. Default boarding applies on IDA, default drop-off
+    # on VOLTA; the other end is always the institution.
     ponto_embarque_padrao_id = db.Column(
         UUID(as_uuid=True), db.ForeignKey("ponto.id", ondelete="SET NULL"), nullable=True
     )
@@ -134,7 +143,7 @@ class RotaAluno(db.Model):
 
 
 class RotaInstituicaoOrdem(db.Model):
-    """Ordem em que o motorista visita as instituições de uma rota."""
+    """Order in which the driver visits a route's institutions."""
 
     __tablename__ = "rota_instituicao_ordem"
     __table_args__ = (db.Index("idx_rota_instituicao_ordem_rota_ordem", "rota_id", "ordem"),)
@@ -153,9 +162,9 @@ class RotaInstituicaoOrdem(db.Model):
 
 
 class PadraoPontosAluno(db.Model):
-    """Pontos que o aluno costuma usar em cada horário da rota. Gravado ao confirmar presença.
+    """Stops the student usually takes at each route schedule. Saved on presence confirmation.
 
-    Cada horário tem o seu: a circular da manhã e a da tarde são caminhos inversos.
+    Each schedule has its own: the morning and afternoon loops run in opposite directions.
     """
 
     __tablename__ = "aluno_horario_ponto"

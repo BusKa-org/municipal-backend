@@ -42,7 +42,7 @@ def _titulos_de(usuario_id):
     return [n.titulo for n in Notificacao.query.filter_by(usuario_id=usuario_id).all()]
 
 
-# ─── criar: guardas ─────────────────────────────────────────────────────────
+# ─── criar: guards ───────────────────────────────────────────────────────────
 
 
 def test_criar_gestor_403(_db, gestor):
@@ -53,14 +53,14 @@ def test_criar_gestor_403(_db, gestor):
 
 
 def test_criar_usuario_inexistente_403(_db):
-    # Usuário ausente cai no mesmo ramo do papel errado: 403, não 404.
+    # A missing user falls into the wrong-role branch: 403, not 404.
     with pytest.raises(ForbiddenError) as exc:
         OcorrenciaService.criar(str(uuid.uuid4()), {"tipo": "ATRASO"})
 
     assert str(exc.value) == "Apenas alunos e motoristas podem reportar ocorrências."
 
 
-# ─── criar: validação do tipo ───────────────────────────────────────────────
+# ─── criar: type validation ──────────────────────────────────────────────────
 
 
 def test_criar_sem_tipo_400(_db, aluno):
@@ -76,7 +76,7 @@ def test_criar_tipo_desconhecido_400(_db, aluno):
 
 
 def test_criar_tipo_em_minusculas_400(_db, aluno):
-    # `TipoOcorrencia[tipo_str]` resolve por nome e é sensível a caixa.
+    # `TipoOcorrencia[tipo_str]` resolves by name and is case-sensitive.
     with pytest.raises(ValidationError):
         OcorrenciaService.criar(str(aluno.user.id), {"tipo": "atraso"})
 
@@ -89,7 +89,7 @@ def test_criar_mensagem_de_tipo_invalido_lista_todos_os_valores(_db, aluno):
         assert membro.value in str(exc.value)
 
 
-# ─── criar: caminho feliz ───────────────────────────────────────────────────
+# ─── criar: happy path ───────────────────────────────────────────────────────
 
 
 def test_criar_aluno_registra_ocorrencia_aberta(_db, aluno):
@@ -134,7 +134,7 @@ def test_criar_com_viagem_inexistente_404(_db, aluno):
     assert str(exc.value) == "Viagem não encontrada."
 
 
-# ─── criar: notificação dos gestores ────────────────────────────────────────
+# ─── criar: notifying the gestores ───────────────────────────────────────────
 
 
 def test_criar_notifica_o_gestor_da_prefeitura_do_autor(_db, aluno, gestor):
@@ -172,13 +172,13 @@ def test_criar_traduz_o_tipo_no_titulo_da_notificacao(_db, aluno, gestor):
     assert _titulos_de(gestor.user.id) == ["Nova Ocorrência: Superlotação"]
 
 
-# ─── criar: falhas conhecidas ───────────────────────────────────────────────
+# ─── criar: known bugs ───────────────────────────────────────────────────────
 
 
 def test_criar_recusa_viagem_de_outra_prefeitura(
     _db, other_aluno, viagem_futura_agendada_com_motorista
 ):
-    """Aluno de uma prefeitura não reporta ocorrência contra viagem de outra."""
+    """A student from one prefeitura can't report an ocorrência against another's trip."""
     with pytest.raises(NotFoundError):
         OcorrenciaService.criar(
             str(other_aluno.user.id),
@@ -203,21 +203,20 @@ def test_criar_aceita_viagem_de_rota_em_que_o_aluno_de_fora_esta_inscrito(
 
 
 def test_criar_viagem_id_malformado_estoura_no_banco(_db, aluno):
-    """
-    CARACTERIZAÇÃO DE FALHA CONHECIDA (não corrigida aqui).
+    """KNOWN BUG CHARACTERIZATION (not fixed here).
 
-    O `viagem_id` vai cru para `db.session.get`. O Postgres levanta
-    `DataError` e o handler genérico devolve 500, onde 400 caberia. Mesma
-    família de bugs de validação de UUID que aparece nos demais serviços.
+    `viagem_id` goes raw into `db.session.get`. Postgres raises `DataError` and the
+    generic handler returns 500, where 400 would fit. Same family of UUID validation
+    bugs found in the other services.
     """
     with pytest.raises(DataError):
         OcorrenciaService.criar(str(aluno.user.id), {"tipo": "ATRASO", "viagem_id": "nao-e-uuid"})
 
 
 def test_criar_apperror_interno_passa_sem_ser_embrulhado(_db, aluno, monkeypatch):
-    # O `except AppError` vem antes do `except Exception`, então um erro de
-    # domínio levantado lá dentro (pela notificação, por exemplo) preserva o
-    # próprio status em vez de virar 500.
+    # `except AppError` comes before `except Exception`, so a domain error raised in
+    # there (by the notification, for example) keeps its own status instead of
+    # becoming a 500.
     def notificacao_quebrada(_autor, _ocorrencia):
         raise NotFoundError("Gestor sumiu")
 
@@ -233,8 +232,8 @@ def test_criar_apperror_interno_passa_sem_ser_embrulhado(_db, aluno, monkeypatch
 
 
 def test_criar_erro_no_commit_nao_vaza_texto_do_driver(_db, aluno, monkeypatch):
-    """Corrigido: a falha do commit sobe crua e o handler genérico
-    responde 500 "Erro interno do servidor", sem o texto do driver."""
+    """Fixed: the commit failure propagates raw and the generic handler answers
+    500 "Erro interno do servidor", without the driver's text."""
 
     def falha_generica():
         raise RuntimeError("boom do driver")
@@ -263,8 +262,8 @@ def test_listar_motorista_403(_db, motorista):
 
 
 def test_listar_usuario_inexistente_404(_db):
-    # Aqui o guarda é o `_get_gestor_or_403`, que devolve 404 para usuário
-    # ausente. O `criar`, no mesmo módulo, devolve 403 no mesmo cenário.
+    # Here the guard is `_get_gestor_or_403`, which returns 404 for a missing user.
+    # `criar`, in the same module, returns 403 in the same scenario.
     with pytest.raises(NotFoundError) as exc:
         OcorrenciaService.listar(str(uuid.uuid4()))
 
@@ -304,9 +303,9 @@ def test_listar_filtra_por_status(_db, gestor, aluno):
 
 
 def test_listar_status_invalido_da_400(_db, gestor, aluno):
-    """Corrigido pelo PR #42: filtro de status inválido agora responde 400,
-    em vez de devolver a lista inteira como se nenhum filtro tivesse sido
-    pedido."""
+    """Fixed by PR #42: an invalid status filter now answers 400, instead of returning
+    the whole list as if no filter had been asked for.
+    """
     _ocorrencia(_db, aluno.user.id, status=StatusOcorrencia.ABERTA)
     _ocorrencia(_db, aluno.user.id, status=StatusOcorrencia.RESOLVIDA)
 
@@ -380,8 +379,8 @@ def test_resolver_gestor_de_outra_prefeitura_404(_db, other_gestor, aluno):
 def test_resolver_gestor_da_prefeitura_da_viagem_resolve_ocorrencia_de_aluno_de_outra(
     _db, gestor, other_aluno, viagem_futura_agendada_com_motorista
 ):
-    # Multi-tenant: aluno de outra prefeitura numa viagem desta prefeitura abre ocorrência
-    # que o gestor da viagem precisa poder resolver.
+    # Multi-tenant: a student from another prefeitura on this prefeitura's trip opens an
+    # ocorrência the trip's gestor must be able to resolve.
     ocorrencia = _ocorrencia(_db, other_aluno.user.id)
     ocorrencia.viagem_id = viagem_futura_agendada_com_motorista.id
     _db.session.commit()
@@ -392,8 +391,8 @@ def test_resolver_gestor_da_prefeitura_da_viagem_resolve_ocorrencia_de_aluno_de_
 
 
 def test_resolver_erro_no_commit_nao_vaza_texto_do_driver(_db, gestor, aluno, monkeypatch):
-    """Corrigido: a falha do commit sobe crua e o handler genérico
-    responde 500 "Erro interno do servidor", sem o texto do driver."""
+    """Fixed: the commit failure propagates raw and the generic handler answers
+    500 "Erro interno do servidor", without the driver's text."""
     ocorrencia = _ocorrencia(_db, aluno.user.id)
 
     def falha_generica():

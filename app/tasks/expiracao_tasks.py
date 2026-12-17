@@ -13,7 +13,7 @@ MOTIVO_NAO_REALIZADA = "Não realizada: passaram 24 horas da saída sem a viagem
 
 
 def cancelar_viagens_nao_realizadas(agora: datetime | None = None) -> int:
-    """Cancela a viagem agendada que passou 24 horas da saída sem ser iniciada nem confirmada."""
+    """Cancels a scheduled trip 24 hours past departure that was neither started nor confirmed."""
     app = scheduler.app
     if not app:
         logger.error("Erro fatal: Instância do Flask (app) não encontrada no Scheduler.")
@@ -23,7 +23,7 @@ def cancelar_viagens_nao_realizadas(agora: datetime | None = None) -> int:
         agora = agora or datetime.now()
         limite = agora - PRAZO_PARA_CANCELAR
 
-        # Um dia a mais na busca cobre a saída de ontem; a hora exata é conferida no loop.
+        # One extra day in the search covers yesterday's departure; the loop checks the exact time.
         candidatas = Viagem.query.filter(
             Viagem.status == StatusViagem.AGENDADA,
             Viagem.data <= limite.date(),

@@ -20,7 +20,7 @@ logger = logging.getLogger(__name__)
 
 
 def _ocorrencia_da_prefeitura(ocorrencia: Ocorrencia, prefeitura_id: Any) -> bool:
-    """É da prefeitura quando o autor é dela (como no listar) ou a viagem é de uma rota dela."""
+    """Belongs to the prefeitura if the author does (as in listar) or the trip is on one of its routes."""
     if ocorrencia.autor.prefeitura_id == prefeitura_id:
         return True
     viagem = ocorrencia.viagem
@@ -32,7 +32,7 @@ def _ocorrencia_da_prefeitura(ocorrencia: Ocorrencia, prefeitura_id: Any) -> boo
 
 
 def _viagem_do_autor(user: User, viagem: Viagem) -> bool:
-    """O autor reporta viagem da própria prefeitura, ou de rota em que o aluno de fora está inscrito."""
+    """A trip from the author's prefeitura, or on a route the outside student is subscribed to."""
     if viagem.horario_rota is None:
         return False
     rota = viagem.horario_rota.rota
@@ -46,8 +46,7 @@ def _viagem_do_autor(user: User, viagem: Viagem) -> bool:
 class OcorrenciaService:
     @staticmethod
     def criar(user_id: str, dados: dict[str, Any]) -> Ocorrencia:
-        """
-        Aluno ou Motorista reporta um problema.
+        """Student or driver reports a problem.
         Automatically notifies the gestor of the prefeitura.
         """
         user = db.session.get(User, user_id)
@@ -112,7 +111,7 @@ class OcorrenciaService:
 
     @staticmethod
     def listar(gestor_id: str, status: str | None = None) -> list[Ocorrencia]:
-        """Gestor lista ocorrências da sua prefeitura."""
+        """Gestor lists their prefeitura's ocorrências."""
 
         gestor = get_gestor_or_403(gestor_id, "Apenas gestores podem listar ocorrências.")
 
@@ -134,7 +133,7 @@ class OcorrenciaService:
 
     @staticmethod
     def resolver(gestor_id: str, ocorrencia_id: str) -> Ocorrencia:
-        """Gestor marca uma ocorrência como resolvida."""
+        """Gestor marks an ocorrência as resolved."""
 
         gestor = get_gestor_or_403(gestor_id, "Apenas gestores podem resolver ocorrências.")
 

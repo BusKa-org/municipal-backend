@@ -1,4 +1,4 @@
-"""Job de envio dos convites: processar_envios e job_convites."""
+"""Invite sending job: processar_envios and job_convites."""
 
 import email
 import logging
@@ -18,7 +18,7 @@ SMTP = "buska_core.notifications.smtplib.SMTP"
 
 @pytest.fixture()
 def mail(app, monkeypatch):
-    """E-mail configurado e FRONTEND_URL definido."""
+    """E-mail configured and FRONTEND_URL set."""
     monkeypatch.setitem(app.config, "MAIL_SERVER", "smtp.exemplo.test")
     monkeypatch.setitem(app.config, "MAIL_USERNAME", "envio@exemplo.test")
     monkeypatch.setitem(app.config, "MAIL_PASSWORD", "segredo")
@@ -42,7 +42,7 @@ def _pendente(gestor, _db, email_aluno="ana@exemplo.test"):
 
 
 def _corpo(smtp_mock, tipo="plain"):
-    """Texto do e-mail enviado, decodificado."""
+    """Text of the sent e-mail, decoded."""
     sendmail = smtp_mock.return_value.__enter__.return_value.sendmail
     mensagem = email.message_from_string(sendmail.call_args.args[2])
     for parte in mensagem.walk():
@@ -82,6 +82,9 @@ def test_envio_gera_link_e_pin_que_funcionam(gestor, client, mail, _db):
 
     r = client.post(f"/v1/convites/aceite/{token}/validar", json={"pin": pin})
     assert r.status_code == 200
+    assert "Já instalou o app?" in texto
+    r = client.post("/v1/convites/codigo/validar", json={"email": "ana@exemplo.test", "pin": pin})
+    assert r.status_code == 200
 
 
 def test_reenviar_rotaciona_link_e_pin(gestor, client, mail, _db):
@@ -111,7 +114,7 @@ def test_tres_falhas_param_de_tentar(gestor, mail, _db):
     assert convite.envio_tentativas == 3
     assert convite.token_hash is None and convite.pin_hash is None
 
-    # Reenviar zera a contagem e o convite volta a ser tentado.
+    # Resending resets the count and the invite is tried again.
     gestor.client.post(f"/v1/convites/{convite.id}/reenviar")
     with patch(SMTP):
         assert convite_service.processar_envios() == 1

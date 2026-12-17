@@ -1,4 +1,4 @@
-"""Layout HTML dos e-mails transacionais do BusKá (tabelas e CSS inline, sem JS)."""
+"""HTML layout of BusKá's transactional e-mails (tables and inline CSS, no JS)."""
 
 from html import escape
 from pathlib import Path
@@ -7,11 +7,11 @@ COR_AZUL = "#0347D0"
 FONTE = "Inter, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif"
 LOGO_CID = "logo-buska"
 LOGO_PATH = Path(__file__).resolve().parent.parent / "static" / "email" / "logo-buska.png"
-# Para send_email(inline_images=...): o HTML referencia a logo como `cid:logo-buska`.
+# For send_email(inline_images=...): the HTML references the logo as `cid:logo-buska`.
 LOGO_INLINE = {LOGO_CID: LOGO_PATH}
-# Cores medidas nos pixels da logo antiga (buska-login-hero.png): "Bus" em degradê de
-# amarelo (#FCC202) a laranja (#EE8502), média #F4A402; "Ká" em azul marinho #033871.
-# Sobre o cabeçalho azul o marinho some, então lá "Ká" fica branco e "Bus" usa o amarelo claro.
+# Colors sampled from the old logo's pixels (buska-login-hero.png): "Bus" is a gradient from
+# yellow (#FCC202) to orange (#EE8502), average #F4A402; "Ká" is navy #033871.
+# On the blue header navy disappears, so there "Ká" is white and "Bus" uses the light yellow.
 AMARELO_CLARO = "#FCC202"
 AMARELO = "#F4A402"
 MARINHO = "#033871"
@@ -46,7 +46,7 @@ def _botao(texto: str, url: str) -> str:
 
 
 def passo_numerado(numero: int, titulo: str, corpo_html: str) -> str:
-    """Passo com número num círculo azul à esquerda. No Outlook o círculo vira quadrado."""
+    """Step with a number in a blue circle on the left. In Outlook the circle becomes a square."""
     return (
         '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" '
         'style="margin:0 0 8px 0;border-top:1px solid #E3E8F0;table-layout:fixed;"><tr>'
@@ -65,7 +65,7 @@ def passo_numerado(numero: int, titulo: str, corpo_html: str) -> str:
 def _cartao_plataforma(
     etiqueta: str, cor: str, titulo: str, explicacao: str, corpo_html: str
 ) -> str:
-    """Quadro de uma plataforma (Android ou iPhone): faixa colorida, etiqueta, aviso e passos."""
+    """Card for one platform (Android or iPhone): colored strip, label, notice and steps."""
     return (
         '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" '
         'style="margin:0 0 16px 0;"><tr>'
@@ -86,7 +86,7 @@ def _cartao_plataforma(
 
 
 def _lista_de_acoes(acoes: list[str]) -> str:
-    """Passos curtos, cada um com o número num círculo claro."""
+    """Short steps, each with its number in a light circle."""
     html = '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">'
     for posicao, acao in enumerate(acoes, start=1):
         html += (
@@ -114,6 +114,11 @@ def _passos_convite(
     )
     if pin:
         passo1 += _bloco_pin(pin)
+        passo1 += (
+            '<p style="margin:0 0 12px 0;font-size:14px;line-height:21px;color:#2B3647;'
+            'text-align:center;">Já instalou o app? Toque em <strong>Recebi um convite</strong> '
+            "e digite o seu e-mail e este código.</p>"
+        )
     if validade:
         passo1 += f'<p style="{cinza}text-align:center;">{escape(validade)}</p>'
     android = _cartao_plataforma(
@@ -185,9 +190,9 @@ def montar_email_html(
     validade: str | None = None,
     links_app: tuple[str, str] | None = None,
 ) -> str:
-    """Devolve o HTML completo do e-mail. Todo texto recebido é escapado aqui dentro.
+    """Returns the full e-mail HTML. Every received text is escaped in here.
 
-    O logo é referenciado por `cid:logo-buska`, anexado por `send_email(inline_images=LOGO_INLINE)`.
+    The logo is referenced by `cid:logo-buska`, attached by `send_email(inline_images=LOGO_INLINE)`.
     """
     texto_paragrafos = ""
     for paragrafo in paragrafos:
@@ -221,7 +226,7 @@ def montar_email_html(
         '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" '
         'style="max-width:600px;background-color:#FFFFFF;border-radius:16px;'
         'overflow:hidden;">'
-        # cabeçalho
+        # header
         f'<tr><td align="center" bgcolor="{COR_AZUL}" style="padding:24px 16px;">'
         '<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>'
         f'<td style="padding-right:12px;"><img src="cid:{LOGO_CID}" width="48" height="48" '
@@ -229,7 +234,7 @@ def montar_email_html(
         f'<td style="font-size:28px;font-weight:700;color:#FFFFFF;font-family:{FONTE};">'
         f'<span style="color:{AMARELO_CLARO};">Bus</span>Ká</td>'
         "</tr></table></td></tr>"
-        # conteúdo
+        # content
         '<tr><td style="padding:32px 32px 16px 32px;">'
         f'<h1 style="margin:0 0 20px 0;font-size:26px;line-height:32px;color:#0F1B33;">'
         f"{escape(titulo)}</h1>"
@@ -240,7 +245,7 @@ def montar_email_html(
         'text-align:center;">Se o botão não funcionar, copie este link e cole no navegador:<br>'
         f'<a href="{url}" style="color:#8593A8;word-break:break-all;">{url}</a></p>'
         "</td></tr>"
-        # rodapé
+        # footer
         '<tr><td align="center" style="padding:20px 32px 28px 32px;'
         'border-top:1px solid #E3E8F0;">'
         '<p style="margin:0 0 2px 0;font-size:16px;line-height:22px;font-weight:700;'
@@ -248,6 +253,7 @@ def montar_email_html(
         '<p style="margin:0 0 8px 0;font-size:12px;line-height:18px;color:#8593A8;">'
         "gestão inteligente do transporte escolar municipal</p>"
         '<p style="margin:0;font-size:12px;line-height:18px;color:#8593A8;">'
-        "Esta é uma mensagem automática. Por favor, não responda a este e-mail.</p>"
+        # The sender is a mailbox the team reads: student replies land there.
+        "Dúvidas? É só responder este e-mail.</p>"
         "</td></tr></table></td></tr></table></body></html>"
     )

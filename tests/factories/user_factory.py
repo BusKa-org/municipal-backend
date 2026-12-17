@@ -12,7 +12,7 @@ class GestorFactory(factory.Factory):
         model = Gestor
 
     class Params:
-        # Só alimenta o senha_hash; não vira argumento do model.
+        # Only feeds senha_hash; not passed to the model.
         raw_password = "StrongPass123!"
 
     id = factory.LazyFunction(uuid.uuid4)
@@ -34,7 +34,7 @@ class AlunoFactory(factory.Factory):
         model = Aluno
 
     class Params:
-        # Só alimenta o senha_hash; não vira argumento do model.
+        # Only feeds senha_hash; not passed to the model.
         raw_password = "StrongPass123!"
 
     id = factory.LazyFunction(uuid.uuid4)
@@ -61,7 +61,7 @@ class MotoristaFactory(factory.Factory):
         model = Motorista
 
     class Params:
-        # Só alimenta o senha_hash; não vira argumento do model.
+        # Only feeds senha_hash; not passed to the model.
         raw_password = "StrongPass123!"
 
     id = factory.LazyFunction(uuid.uuid4)

@@ -1,11 +1,11 @@
-"""Convida alunos em lote a partir de um CSV, usando a API do BusKá.
+"""Invites students in batch from a CSV, using the BusKá API.
 
-Uso:
+Usage:
     BUSKA_API_URL=http://localhost:5000 BUSKA_EMAIL=gestor@exemplo.test \\
     BUSKA_SENHA=... uv run python scripts/convidar_csv.py alunos.csv [--dry-run]
 
-Colunas do CSV: nome, email (obrigatórias); telefone, instituicao (nome), rota
-(nome) (opcionais). A senha vem só do ambiente.
+CSV columns: nome, email (required); telefone, instituicao (name), rota (name) (optional).
+The password comes only from the environment.
 """
 
 import argparse
@@ -22,7 +22,7 @@ COLUNAS_OBRIGATORIAS = ("nome", "email")
 
 
 def ler_csv(caminho: str) -> list[dict[str, str]]:
-    """Lê o CSV e devolve uma linha por aluno, com cabeçalho em minúsculas e valores sem espaços."""
+    """Reads the CSV and returns one row per student, with lowercase headers and stripped values."""
     linhas: list[dict[str, str]] = []
     with open(caminho, newline="", encoding="utf-8-sig") as arquivo:
         leitor = csv.DictReader(arquivo)
@@ -46,7 +46,7 @@ def ler_csv(caminho: str) -> list[dict[str, str]]:
 
 
 def _achar_id(texto: str, candidatos: list[dict[str, Any]], campo_nome: str) -> str:
-    """Id do candidato cujo id ou nome bate com o texto. Levanta ValueError se 0 ou 2+."""
+    """Id of the candidate whose id or name matches the text. Raises ValueError on 0 or 2+ matches."""
     achados: list[str] = []
     for candidato in candidatos:
         mesmo_id = str(candidato.get("id", "")).lower() == texto.lower()
@@ -65,9 +65,9 @@ def montar_itens(
     instituicoes: list[dict[str, Any]],
     rotas: list[dict[str, Any]],
 ) -> list[tuple[int, dict[str, str] | None, str]]:
-    """Resolve nomes para ids. Devolve (numero_da_linha, payload ou None, erro)."""
+    """Resolves names to ids. Returns (line_number, payload or None, error)."""
     saida: list[tuple[int, dict[str, str] | None, str]] = []
-    for posicao, linha in enumerate(linhas, start=2):  # linha 1 do arquivo é o cabeçalho
+    for posicao, linha in enumerate(linhas, start=2):  # line 1 of the file is the header
         item: dict[str, str] = {"nome": linha.get("nome", ""), "email": linha.get("email", "")}
         if linha.get("telefone"):
             item["telefone"] = linha["telefone"]

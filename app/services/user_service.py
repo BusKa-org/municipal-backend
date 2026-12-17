@@ -38,21 +38,17 @@ def get_user_by_id(user_id: str, current_user_id: str | None = None) -> User:
     """
     user = get_user_or_404(user_id)
 
-    # Skip authorization for internal use
     if current_user_id is None:
         return user
 
     current_user = get_user_or_404(current_user_id)
 
-    # Allow self-access
     if str(user_id) == str(current_user_id):
         return user
 
-    # Allow gestor access within same prefeitura
     if current_user.role == UserRole.GESTOR and user.prefeitura_id == current_user.prefeitura_id:
         return user
 
-    # Log unauthorized access attempt
     audit_logger.log_security_event(
         event_type="unauthorized_user_access",
         severity="medium",
@@ -151,7 +147,7 @@ def create_motorista(gestor_id: str, data: dict[str, Any]) -> Motorista:
 
 
 def change_password(user_id: str, data: dict[str, Any]) -> dict[str, Any]:
-    """Troca a senha de quem está logado. As regras de segurança ficam em `auth_service.alterar_senha`."""
+    """Changes the logged-in user's password. The security rules live in `auth_service.alterar_senha`."""
     current_password = data.get("current_password")
     new_password = data.get("new_password")
 
@@ -230,8 +226,8 @@ def delete_motorista(gestor_id: str, motorista_id: str) -> None:
         with transactional(db.session):
             db.session.delete(motorista)
     except ConflictError as e:
-        # Só o IntegrityError vira esta mensagem. Antes qualquer exceção saía
-        # rotulada como viagem vinculada, o mesmo defeito do `:127`.
+        # Only IntegrityError becomes this message. Before, any exception was labelled as a
+        # linked trip.
         raise AppError(
             "Não é possível remover este motorista pois ele possui viagens vinculadas", 400
         ) from e

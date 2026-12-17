@@ -13,7 +13,6 @@ from app.schemas.ponto_schema import (
     PontoFlatListResponseSchema,
 )
 from app.schemas.viagem_schema import (
-    MessageResponseSchema,
     ViagemAcaoRequestSchema,
     ViagemAgendaAlunoListResponseSchema,
     ViagemAgendaQuerySchema,
@@ -53,7 +52,6 @@ viagem_cancelar_request_schema = ViagemCancelarRequestSchema()
 
 viagem_list_query_schema = ViagemListQuerySchema()
 
-message_response_schema = MessageResponseSchema()
 viagem_lote_response_schema = ViagemLoteResponseSchema()
 viagem_aluno_confirmacao_response_schema = ViagemAlunoConfirmacaoResponseSchema()
 viagem_agenda_aluno_list_response_schema = ViagemAgendaAlunoListResponseSchema()
@@ -252,7 +250,8 @@ class ViagemLocalizacaoResource(Resource):
     def get(self, id):
         """(Aluno/Motorista) Obtém a localização atual do ônibus (viagem em andamento)."""
         user_id = get_jwt_identity()
-        result = viagens_service.obter_localizacao_onibus(user_id, id)
+        sem_erro = request.args.get("sem_erro", "").lower() in ("1", "true")
+        result = viagens_service.obter_localizacao_onibus(user_id, id, sem_erro=sem_erro)
         return result, 200
 
 
