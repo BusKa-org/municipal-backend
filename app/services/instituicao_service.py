@@ -18,7 +18,11 @@ logger = logging.getLogger(__name__)
 
 
 def create_instituicao(gestor_id: str, data: dict[str, Any]) -> Instituicao:
-    """Create a new institution (gestor only)."""
+    """
+    Create a new institution (gestor only).
+
+    Raises: ForbiddenError, ValidationError, AppError
+    """
     user = db.session.get(User, gestor_id)
     if not user or user.role != UserRole.GESTOR:
         raise ForbiddenError("Permissão negada. Apenas gestores criam instituições.")
@@ -168,7 +172,11 @@ def list_all_public(filters: dict[str, Any]) -> list[Instituicao]:
 
 
 def get_by_id(gestor_id: str, inst_id: str) -> Instituicao:
-    """Get institution by ID (with tenant check)."""
+    """
+    Get institution by ID (with tenant check).
+
+    Raises: NotFoundError, ForbiddenError
+    """
     user = db.session.get(User, gestor_id)
     if not user:
         raise NotFoundError("Usuário não encontrado")
@@ -184,7 +192,11 @@ def get_by_id(gestor_id: str, inst_id: str) -> Instituicao:
 
 
 def delete_instituicao(gestor_id: str, inst_id: str) -> None:
-    """Delete an institution (gestor only)."""
+    """
+    Delete an institution (gestor only).
+
+    Raises: ForbiddenError, NotFoundError, AppError
+    """
     user = db.session.get(User, gestor_id)
     if not user or user.role != UserRole.GESTOR:
         raise ForbiddenError("Apenas gestores podem remover instituições")

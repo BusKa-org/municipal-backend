@@ -95,7 +95,11 @@ def get_guardian_consent_info(token: str) -> Aluno:
 
 
 def record_guardian_consent(token: str) -> Aluno:
-    """Records the guardian's consent and sends the student to gestor approval."""
+    """
+    Record guardian consent and advance the aluno to PENDING_APPROVAL.
+
+    Raises: NotFoundError, ValidationError, AppError
+    """
     aluno = db.session.query(Aluno).filter_by(guardian_token=token).first()
     if not aluno:
         raise NotFoundError("Link de consentimento inválido ou já utilizado")
@@ -150,9 +154,13 @@ def _tem_convite_aberto(email: str) -> bool:
 
 
 def auto_cadastro(data: dict[str, Any]) -> Aluno:
-    """Student signs up alone; the prefeitura comes from the chosen institution.
+    """
+    Student signs up on their own.
+    - If minor (age < 18), requires email_responsavel; sends guardian consent email.
+    - The prefeitura is inferred from the chosen Instituição.
 
-    A minor requires `email_responsavel` and stays pending until the guardian consents.
+    Returns: Aluno object
+    Raises: NotFoundError, ValidationError, AppError
     """
     inst_id = data.get("instituicao_id")
     instituicao = db.session.get(Instituicao, inst_id)
@@ -237,6 +245,11 @@ _CAMPOS_PERFIL = ("nome", "telefone", "matricula", "nome_responsavel", "cpf_resp
 
 
 def _campos_de_endereco(dados_endereco: dict[str, Any]) -> dict[str, Any]:
+    """Maps the address payload to the `Endereco` columns.
+
+    It used to be written twice inside `update_me`, once for the update path
+    and once for the create path, with the same five fields.
+    """
     return {
         "logradouro": dados_endereco.get("logradouro"),
         "numero": dados_endereco.get("numero"),
@@ -344,6 +357,10 @@ def _finalizar_cadastro_se_completo(aluno: Aluno, data: dict[str, Any], user_id:
 
 
 def get_me(user_id: str) -> Aluno:
+    """The student's own profile.
+
+    Raises: NotFoundError
+    """
     aluno = db.session.get(Aluno, user_id)
     if not aluno:
         raise NotFoundError("Aluno não encontrado")
@@ -377,6 +394,12 @@ def _definir_instituicoes(aluno: Aluno, instituicao_ids: list[Any]) -> None:
 
 
 def update_me(user_id: str, data: dict[str, Any]) -> Aluno:
+    """
+    Updates the student's profile.
+
+    Returns: Aluno object
+    Raises: NotFoundError, ValidationError, AppError
+    """
     aluno = db.session.get(Aluno, user_id)
     if not aluno:
         raise NotFoundError("Aluno não encontrado")
@@ -404,7 +427,11 @@ def update_me(user_id: str, data: dict[str, Any]) -> Aluno:
 
 
 def delete_me(user_id: str) -> None:
-    """Student deletes their own account; the home point goes too when nothing else uses it."""
+    """
+    Student deletes their own account.
+
+    Raises: NotFoundError, AppError
+    """
     aluno = db.session.get(Aluno, user_id)
     if not aluno:
         raise NotFoundError("Aluno não encontrado")
@@ -449,12 +476,23 @@ def _aluno_da_prefeitura(gestor: User, aluno_id: str) -> Aluno:
 
 
 def get_aluno_by_id(gestor_id: str, aluno_id: str) -> Aluno:
+    """
+    Gestor retrieves full details for a single aluno.
+
+    Raises: ForbiddenError, NotFoundError
+    """
     gestor = get_gestor_or_403(gestor_id, "Apenas gestores podem consultar alunos")
     return _aluno_da_prefeitura(gestor, aluno_id)
 
 
 def list_alunos_gestor(gestor_id: str, status: str | None = None) -> list[Aluno]:
-    """Students of the gestor's prefeitura, optionally filtered by status."""
+    """
+    Lists the prefeitura's students (gestores only).
+    Optionally filter by status (e.g. 'PENDING_APPROVAL').
+
+    Returns: List of Aluno objects
+    Raises: ForbiddenError, ValidationError
+    """
     gestor = get_gestor_or_403(gestor_id, "Apenas gestores podem listar alunos")
     q = db.session.query(Aluno).filter_by(prefeitura_id=gestor.prefeitura_id)
     if status:
@@ -469,7 +507,12 @@ def list_alunos_gestor(gestor_id: str, status: str | None = None) -> list[Aluno]
 
 
 def aprovar_aluno(gestor_id: str, aluno_id: str) -> Aluno:
-    """Gestor approves a student in PENDING_APPROVAL, activating the account."""
+    """
+    Gestor approves a student in PENDING_APPROVAL, activating their account.
+
+    Returns: Aluno object
+    Raises: ForbiddenError, NotFoundError, ValidationError
+    """
     gestor = get_gestor_or_403(gestor_id, "Apenas gestores podem aprovar alunos")
     aluno = _aluno_da_prefeitura(gestor, aluno_id)
     if aluno.status != UserStatus.PENDING_APPROVAL:

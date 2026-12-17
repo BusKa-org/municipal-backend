@@ -79,7 +79,7 @@ def _get_dia_semana_enum(data_obj: date) -> DiaDaSemana:
 
 
 def _popular_dados_da_viagem(viagem_obj: Viagem, rota_obj: Rota, horario: HorarioRota) -> None:
-    """Copies the subscribed students and the route's stops (in the schedule's direction) to the trip."""
+    """Helper function that copies students and stops from route to trip."""
     inscricoes = db.session.query(RotaAluno).filter_by(rota_id=rota_obj.id).all()
 
     aluno_ids = [i.aluno_id for i in inscricoes]
@@ -355,6 +355,7 @@ def _lembrar_pontos_do_horario(aluno_id: Any, horario_id: Any, embarque: Any, de
 def confirmar_presenca_aluno(
     user_id: str, viagem_id: str, data: dict[str, Any]
 ) -> AlunosConfirmados:
+    """Student confirms or cancels attendance."""
     aluno = db.session.get(Aluno, user_id)
     if not aluno:
         raise ForbiddenError("Aluno não encontrado")
@@ -467,7 +468,11 @@ def _avisar_motorista_do_cancelamento(
 
 
 def listar_pontos_embarque(user_id: str, viagem_id: str) -> list[dict]:
-    """Boarding stops of the trip's route, in the schedule's direction."""
+    """
+    Returns the boarding stops available for a specific trip.
+
+    Raises: ForbiddenError, NotFoundError, AppError
+    """
     aluno = db.session.get(User, user_id)
     if not aluno or aluno.role != UserRole.ALUNO:
         raise ForbiddenError("Acesso restrito a alunos")
@@ -519,7 +524,10 @@ def listar_pontos_embarque(user_id: str, viagem_id: str) -> list[dict]:
 
 
 def _resolver_horario(rota: Rota, dia: DiaDaSemana, horario_rota_id: Any) -> HorarioRota:
-    """The route's schedule for the weekday: the requested one, or the only one there is."""
+    """The route's schedule on that weekday: the requested one, or the only one there is.
+
+    Raises: NotFoundError, ValidationError
+    """
     if horario_rota_id is None:
         candidatos = (
             db.session.query(HorarioRota)
@@ -597,9 +605,10 @@ def exigir_alocacao_possivel(
 ) -> None:
     """Are the driver and bus free during this trip?
 
-    The trip takes [departure, departure + duration); it clashes with another scheduled or
-    running trip of the same driver or bus that overlaps. Every trip creation and driver/bus
-    change goes through here.
+    The trip occupies [departure, departure + duration); it clashes with any other scheduled or
+    in-progress trip of the same driver or bus that overlaps it. Every trip creation and
+    driver/bus change goes through here.
+    Raises: ValidationError, ConflictError
     """
     if data_viagem < date.today():
         raise ValidationError("Não é possível gerar viagem para uma data passada")
@@ -621,7 +630,10 @@ def exigir_sem_sobreposicao(
     veiculo_id: Any,
     viagem_id: Any = None,
 ) -> None:
-    """Only the part of exigir_alocacao_possivel that looks at other trips."""
+    """Only the part of exigir_alocacao_possivel that looks at the other trips.
+
+    Raises: ConflictError
+    """
     mesmo_recurso = _mesmo_recurso(motorista_id, veiculo_id)
     if not mesmo_recurso:
         return
@@ -664,7 +676,11 @@ def exigir_sem_sobreposicao(
 
 
 def gerar_viagem(user_id: str, data_input: dict) -> Viagem:
-    """Manually creates one trip of a route."""
+    """
+    Generates ONE trip for ONE specific route (Manual Mode).
+
+    Raises: ForbiddenError, NotFoundError, ValidationError, ConflictError, AppError
+    """
     user = db.session.get(User, user_id)
     if not user or user.role not in (UserRole.GESTOR, UserRole.MOTORISTA):
         raise ForbiddenError("Permissão negada")
@@ -1410,7 +1426,9 @@ def atualizar_localizacao(user_id: str, viagem_id: str, data: dict) -> dict:
 
 
 def obter_localizacao_onibus(user_id: str, viagem_id: str, sem_erro: bool = False) -> dict:
-    """Current bus position, for the confirmed student or the trip's driver.
+    """
+    Returns the bus's current location (the driver's GPS) for a trip in progress.
+    A student (confirmed on the trip) or the trip's driver may query it.
 
     A trip not in progress answers 400; with sem_erro it answers 200 without a position, after
     checking access. Opt-in because old apps treat every 200 as a position.
@@ -1511,9 +1529,13 @@ def atualizar_localizacao_aluno(user_id: str, viagem_id: str, data: dict) -> dic
 
 
 def gerar_viagens_periodo(gestor_id: str, dias_futuros: int = 14) -> int:
-    """Creates the gestor's prefeitura trips for the next N days; returns how many it created.
+    """
+    Central function to generate trips in bulk for the next N days.
+    It can be called both by background jobs and by user actions.
 
-    Each day is isolated: a failure on one day doesn't stop the next ones.
+    Returns the total number of trips created. Each day is isolated: a failure on one day
+    does not stop the following ones, since before an error on day 3 silently aborted the
+    other 11 and the job still logged success.
     """
     hoje = date.today()
     total = 0

@@ -30,7 +30,11 @@ def list_all(user_id: str) -> list[Ponto]:
 
 
 def get_by_id(user_id: str, ponto_id: str) -> Ponto:
-    """Get point by ID (with tenant check)."""
+    """
+    Get point by ID (with tenant check).
+
+    Raises: NotFoundError, ForbiddenError
+    """
     user = db.session.get(User, user_id)
     if not user:
         raise NotFoundError("Usuário não encontrado")
@@ -46,7 +50,11 @@ def get_by_id(user_id: str, ponto_id: str) -> Ponto:
 
 
 def create_ponto(user_id: str, data: dict[str, Any]) -> Ponto:
-    """Create a new geographic point."""
+    """
+    Create a new geographic point.
+
+    Raises: ForbiddenError, ValidationError, AppError
+    """
     user = db.session.get(User, user_id)
     if not user or user.role not in (UserRole.GESTOR, UserRole.MOTORISTA):
         raise ForbiddenError("Permissão negada")
@@ -68,7 +76,11 @@ def create_ponto(user_id: str, data: dict[str, Any]) -> Ponto:
 
 
 def update_ponto(user_id: str, ponto_id: str, data: dict[str, Any]) -> Ponto:
-    """Update point data."""
+    """
+    Update point data.
+
+    Raises: ForbiddenError, NotFoundError, AppError
+    """
     user = db.session.get(User, user_id)
     if not user or user.role != UserRole.GESTOR:
         raise ForbiddenError("Apenas gestores editam pontos")
@@ -89,7 +101,11 @@ def update_ponto(user_id: str, ponto_id: str, data: dict[str, Any]) -> Ponto:
 
 
 def delete_ponto(user_id: str, ponto_id: str) -> None:
-    """Delete a point (if not in use)."""
+    """
+    Delete a point (if not in use).
+
+    Raises: ForbiddenError, NotFoundError, AppError
+    """
     user = db.session.get(User, user_id)
     if not user or user.role != UserRole.GESTOR:
         raise ForbiddenError("Permissão negada")
