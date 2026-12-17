@@ -47,17 +47,8 @@ INTERVALO_COM_OBSERVADOR = 5
 INTERVALO_SEM_OBSERVADOR = 30
 
 
-# As listagens de viagem são serializadas por acessores `fields.Method` do
-# `ViagemListResponseSchema`, que percorrem estas três relações por viagem. Sem
-# carga antecipada cada viagem da página dispara os seus próprios SELECTs, e o
-# custo cresce linearmente com o tamanho da página.
-#
-# `selectinload` nas coleções (uma query a mais por relação, não por linha) e
-# `joinedload` no caminho many-to-one até a rota.
-#
-# É função, e não constante de módulo, de propósito: avaliar as opções no
-# import forçaria a configuração dos mappers antes de todos os modelos estarem
-# registrados, e o SQLAlchemy falha ao resolver `Prefeitura`.
+# Carga antecipada das relações que o `ViagemListResponseSchema` percorre (evita N+1).
+# É função porque montar as opções no import configuraria os mappers cedo demais.
 def _carga_da_listagem():
     return (
         joinedload(Viagem.horario_rota)
@@ -91,7 +82,6 @@ def _popular_dados_da_viagem(viagem_obj: Viagem, rota_obj: Rota, horario: Horari
     """Helper function that copies students and stops from route to trip."""
     inscricoes = db.session.query(RotaAluno).filter_by(rota_id=rota_obj.id).all()
 
-    # Batch load all alunos to avoid N+1 queries
     aluno_ids = [i.aluno_id for i in inscricoes]
     if aluno_ids:
         alunos = db.session.query(Aluno).filter(Aluno.usuario_id.in_(aluno_ids)).all()
@@ -141,11 +131,7 @@ def get_proximas_viagens_aluno(
     if not aluno or aluno.role != UserRole.ALUNO:
         raise ForbiddenError("Apenas alunos podem ver sua agenda de viagens")
 
-    # Data local, não UTC. O `docker-compose.prod.yml` define
-    # `TZ: America/Sao_Paulo`, então "hoje" para o aluno é a data brasileira. O
-    # `gerar_viagens_periodo` e o `Aluno.is_minor` já usam `date.today()`; esta
-    # função era a única com referência diferente. Com UTC, entre 21h e
-    # meia-noite a data virava antes e a viagem de hoje sumia da agenda.
+    # Data local (TZ America/Sao_Paulo em prod), não UTC: com UTC a viagem de hoje some após as 21h.
     hoje = date.today()
 
     query = (
@@ -157,10 +143,7 @@ def get_proximas_viagens_aluno(
             AlunosConfirmados,
             (AlunosConfirmados.viagem_id == Viagem.id) & (AlunosConfirmados.aluno_id == aluno.id),
         )
-        # NOTE: this outerjoin does not filter Viagem.alunos_confirmados -- the
-        # relationship still loads every student confirmed on the trip.
-        # ViagemAgendaAlunoResponseSchema selects the caller's own record by
-        # aluno_id when serializing.
+        # O outerjoin não filtra `Viagem.alunos_confirmados`: o schema escolhe o registro do aluno.
         .filter(
             RotaAluno.aluno_id == aluno.id,
             # A cancelada fica na agenda com o motivo: o aluno precisa ver que ela não vai acontecer.
@@ -185,7 +168,6 @@ def get_proximas_viagens_aluno(
 
     viagens = query.all()
 
-    # Total de alunos por rota em uma consulta, em vez de uma contagem por viagem.
     rotas_da_pagina = {viagem.horario_rota.rota_id for viagem in viagens}
     totais_por_rota: dict[Any, int] = {}
     if rotas_da_pagina:
@@ -203,7 +185,6 @@ def get_proximas_viagens_aluno(
     inscricoes: dict[Any, RotaAluno] = {}
     for inscricao in RotaAluno.query.filter_by(aluno_id=aluno.id).all():
         inscricoes[inscricao.rota_id] = inscricao
-    # Pontos lembrados por horário (uma consulta para a página inteira).
     padroes_por_horario: dict[Any, PadraoPontosAluno] = {}
     horarios_da_pagina = {viagem.horario_rota_id for viagem in viagens}
     if horarios_da_pagina:
@@ -376,12 +357,6 @@ def confirmar_presenca_aluno(
 ) -> AlunosConfirmados:
     """Student confirms or cancels attendance."""
     aluno = db.session.get(Aluno, user_id)
-    if not aluno:
-        # fallback to role check (polymorphic table)
-        aluno_user = db.session.get(User, user_id)
-        if aluno_user and aluno_user.role == UserRole.ALUNO:
-            aluno = db.session.get(Aluno, user_id)
-
     if not aluno:
         raise ForbiddenError("Aluno não encontrado")
 
@@ -751,7 +726,7 @@ def gerar_viagem(user_id: str, data_input: dict) -> Viagem:
             status=StatusViagem.AGENDADA,
         )
         db.session.add(nova_viagem)
-        db.session.flush()  # ensure nova_viagem.id
+        db.session.flush()
 
         _popular_dados_da_viagem(nova_viagem, rota, horario_selecionado)
 
@@ -1428,7 +1403,6 @@ def atualizar_localizacao(user_id: str, viagem_id: str, data: dict) -> dict:
             job_id = f"checkin_{viagem.id}_{conf.aluno_id}"
 
             if not scheduler.get_job(job_id):
-
                 scheduler.add_job(
                     id=job_id,
                     func=realizar_auto_checkin,
@@ -1502,8 +1476,7 @@ def obter_localizacao_onibus(user_id: str, viagem_id: str, sem_erro: bool = Fals
         if not eram_observadores:
             _pedir_localizacao_ao_motorista(viagem)
 
-    # Paradas em que o motorista já chegou (confirmadas por ele ou detectadas): o app do aluno usa
-    # isto para saber qual é a próxima parada, sem pedir outra rota.
+    # O app do aluno usa as paradas visitadas para saber qual é a próxima.
     pontos_visitados: list[str] = []
     for parada in viagem.pontos_visitados:
         if parada.visitado:

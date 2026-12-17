@@ -1,6 +1,5 @@
 """Input validation utilities for enhanced security."""
 
-# app/schemas/validators.py
 import re
 import uuid
 
@@ -57,7 +56,6 @@ def validate_optional_cpf(value: str | None, field_name: str = "CPF") -> str | N
     """
     if not value:
         return None
-
     return validate_cpf(value, field_name)
 
 
@@ -86,7 +84,6 @@ def validate_optional_phone(value: str | None, field_name: str = "Telefone") -> 
     """
     if not value:
         return None
-
     return validate_phone(value, field_name)
 
 

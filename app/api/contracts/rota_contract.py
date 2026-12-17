@@ -60,11 +60,6 @@ def register_models(api):
         },
     )
 
-    # `pontos` e `horarios` foram removidos daqui: `update_rota` trata apenas
-    # nome, motorista_padrao_id, veiculo_padrao_id e duracao_estimada_minutos. Os dois têm endpoints
-    # próprios, `POST /rotas/{id}/pontos` e `POST /rotas/{id}/horarios`. O
-    # `RotaCreateRequest` acima segue documentando os dois, e ali é correto,
-    # porque o `create_rota` realmente os processa.
     rota_update_request = api.model(
         "RotaUpdateRequest",
         {

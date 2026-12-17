@@ -33,9 +33,6 @@ from app.utils.email_template import LOGO_INLINE, montar_email_html
 logger = logging.getLogger(__name__)
 
 
-# ─── Guardian email ────────────────────────────────────────────────────────────
-
-
 def enviar_email_consentimento_responsavel(aluno: Aluno) -> None:
     """Send a consent request email to the aluno's guardian."""
     frontend_url = current_app.config.get("FRONTEND_URL", "http://localhost:8081")
@@ -89,9 +86,6 @@ def preparar_consentimento_responsavel(aluno: Aluno, email_responsavel: str | No
     aluno.guardian_token = secrets.token_urlsafe(32)
 
 
-# ─── Guardian consent ──────────────────────────────────────────────────────────
-
-
 def get_guardian_consent_info(token: str) -> Aluno:
     """Return public aluno info for the guardian consent screen (no auth)."""
     aluno = db.session.query(Aluno).filter_by(guardian_token=token).first()
@@ -113,7 +107,7 @@ def record_guardian_consent(token: str) -> Aluno:
     if aluno.guardian_consented_at:
         raise ValidationError("Consentimento já registrado anteriormente")
 
-    # Token expires 7 days after signup
+    # O link vale 7 dias a partir do cadastro.
     if aluno.created_at:
         expires_at = aluno.created_at + timedelta(days=7)
         if datetime.now(UTC) > expires_at:
@@ -121,11 +115,10 @@ def record_guardian_consent(token: str) -> Aluno:
 
     with transactional(db.session):
         aluno.guardian_consented_at = db.func.now()
-        aluno.guardian_token = None  # single-use
+        aluno.guardian_token = None
         aluno.status = UserStatus.PENDING_APPROVAL
         db.session.flush()
 
-        # Notify the gestor(s) of the prefeitura
         gestores = db.session.query(Gestor).filter_by(prefeitura_id=aluno.prefeitura_id).all()
         for gestor in gestores:
             NotificacaoService._criar_notificacao_interna(
@@ -138,9 +131,6 @@ def record_guardian_consent(token: str) -> Aluno:
             )
 
     return aluno
-
-
-# ─── Signup ────────────────────────────────────────────────────────────────────
 
 
 def _tem_convite_aberto(email: str) -> bool:
@@ -240,10 +230,9 @@ def auto_cadastro(data: dict[str, Any]) -> Aluno:
         )
 
         db.session.add(novo_aluno)
-        db.session.flush()  # get novo_aluno.id before checking is_minor
+        db.session.flush()
 
         if novo_aluno.is_minor:
-            # Status stays PENDING_SIGNUP until guardian consents
             preparar_consentimento_responsavel(novo_aluno, data.get("email_responsavel"))
 
     if novo_aluno.is_minor:
@@ -451,19 +440,13 @@ def delete_me(user_id: str) -> None:
     ponto_casa_id = ponto_casa.id if ponto_casa else None
 
     try:
-        # A ordem importa: `aluno.ponto_casa_id` referencia `ponto.id` numa FK
-        # sem ON DELETE, então o ponto só pode sair depois que a linha do aluno
-        # deixar de apontar para ele. Os dependentes do aluno (rota_aluno,
-        # alunos_confirmados, ocorrencia, notificacoes) são ON DELETE CASCADE.
+        # O aluno sai antes do ponto: `aluno.ponto_casa_id` é FK sem ON DELETE.
         db.session.delete(aluno)
         db.session.flush()
 
         if ponto_casa is not None:
             try:
-                # Savepoint: o ponto de casa pode ter sido reaproveitado como
-                # parada de rota/viagem (FKs RESTRICT). Nesse caso ele não pode
-                # ser removido — mas isso não pode impedir o aluno de excluir a
-                # própria conta, então abortamos só a remoção do ponto.
+                # Ponto reaproveitado como parada (FK RESTRICT) fica; a conta sai mesmo assim.
                 with db.session.begin_nested():
                     db.session.delete(ponto_casa)
             except IntegrityError:
@@ -483,6 +466,15 @@ def delete_me(user_id: str) -> None:
         raise AppError("Erro ao excluir conta", 500) from None
 
 
+def _aluno_da_prefeitura(gestor: User, aluno_id: str) -> Aluno:
+    aluno = db.session.get(Aluno, aluno_id)
+    if not aluno:
+        raise NotFoundError("Aluno não encontrado")
+    if str(aluno.prefeitura_id) != str(gestor.prefeitura_id):
+        raise ForbiddenError("Aluno não pertence à sua prefeitura")
+    return aluno
+
+
 def get_aluno_by_id(gestor_id: str, aluno_id: str) -> Aluno:
     """
     Gestor retrieves full details for a single aluno.
@@ -490,14 +482,7 @@ def get_aluno_by_id(gestor_id: str, aluno_id: str) -> Aluno:
     Raises: ForbiddenError, NotFoundError
     """
     gestor = get_gestor_or_403(gestor_id, "Apenas gestores podem consultar alunos")
-    aluno = db.session.get(Aluno, aluno_id)
-
-    if not aluno:
-        raise NotFoundError("Aluno não encontrado")
-    if str(aluno.prefeitura_id) != str(gestor.prefeitura_id):
-        raise ForbiddenError("Aluno não pertence à sua prefeitura")
-
-    return aluno
+    return _aluno_da_prefeitura(gestor, aluno_id)
 
 
 def list_alunos_gestor(gestor_id: str, status: str | None = None) -> list[Aluno]:
@@ -529,12 +514,7 @@ def aprovar_aluno(gestor_id: str, aluno_id: str) -> Aluno:
     Raises: ForbiddenError, NotFoundError, ValidationError
     """
     gestor = get_gestor_or_403(gestor_id, "Apenas gestores podem aprovar alunos")
-    aluno = db.session.get(Aluno, aluno_id)
-
-    if not aluno:
-        raise NotFoundError("Aluno não encontrado")
-    if str(aluno.prefeitura_id) != str(gestor.prefeitura_id):
-        raise ForbiddenError("Aluno não pertence à sua prefeitura")
+    aluno = _aluno_da_prefeitura(gestor, aluno_id)
     if aluno.status != UserStatus.PENDING_APPROVAL:
         raise ValidationError("Aluno não está aguardando aprovação")
 

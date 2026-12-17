@@ -181,8 +181,6 @@ def _get_rota_do_tenant(user_id: str, rota_id: str) -> Rota:
 
 def list_my_rotas(user_id: str) -> list[Rota]:
     """List routes linked to the logged-in user."""
-    # Mesma validação que a vizinha `list_all_rotas` já fazia. Sem ela o id
-    # cru ia para o Postgres e um UUID malformado virava 500 em vez de 400.
     validate_uuid(user_id, "User ID")
     user = User.query.get(user_id)
     if not user:
@@ -365,7 +363,7 @@ def create_rota(gestor_id: str, data: dict[str, Any]) -> Rota:
         raise ValidationError("Nome da rota é obrigatório")
 
     with transactional(db.session):
-        # If a driver creates a route, automatically assign themselves as the default driver
+        # Motorista que cria a rota vira o motorista padrão dela.
         motorista_id = data.get("motorista_padrao_id")
         if not motorista_id and user.role == UserRole.MOTORISTA:
             motorista_id = user.id
@@ -391,23 +389,12 @@ def create_rota(gestor_id: str, data: dict[str, Any]) -> Rota:
                 sentido = p_data.get("sentido", "AMBOS")
 
                 if ponto_id:
-                    # Link an existing ponto by ID
-                    # Recusa igual à do `add_ponto`. Antes esta função pulava
-                    # em silêncio e respondia sucesso, então a rota nascia sem
-                    # o ponto e o usuário só descobria na próxima carga. As
-                    # duas escritas de ponto do módulo agora falham do mesmo
-                    # jeito, com a mesma mensagem.
-                    existing_ponto = Ponto.query.get(ponto_id)
-                    if not existing_ponto:
-                        raise NotFoundError(f"Ponto {ponto_id} não encontrado")
-                    if existing_ponto.prefeitura_id != rota.prefeitura_id:
-                        raise ForbiddenError(f"O ponto {ponto_id} pertence a outra prefeitura")
+                    _exigir_ponto_da_prefeitura(ponto_id, rota.prefeitura_id)
                     rota_ponto = RotaPonto(
                         rota_id=rota.id, ponto_id=ponto_id, ordem=ordem, sentido=sentido
                     )
                     db.session.add(rota_ponto)
                 elif "latitude" in p_data and "longitude" in p_data:
-                    # Create a brand-new ponto from coordinates
                     novo_ponto = Ponto(
                         prefeitura_id=user.prefeitura_id,
                         latitude=p_data["latitude"],
@@ -443,6 +430,14 @@ def create_rota(gestor_id: str, data: dict[str, Any]) -> Rota:
     return rota
 
 
+def _exigir_ponto_da_prefeitura(ponto_id: Any, prefeitura_id: Any) -> None:
+    ponto = Ponto.query.get(ponto_id)
+    if not ponto:
+        raise NotFoundError(f"Ponto {ponto_id} não encontrado")
+    if ponto.prefeitura_id != prefeitura_id:
+        raise ForbiddenError(f"O ponto {ponto_id} pertence a outra prefeitura")
+
+
 def add_ponto(gestor_id: str, rota_id: str, data: dict[str, Any]) -> None:
     """
     Add points to a route.
@@ -466,7 +461,6 @@ def add_ponto(gestor_id: str, rota_id: str, data: dict[str, Any]) -> None:
         raise ValidationError("A rota deve conter pelo menos um ponto válido")
 
     with transactional(db.session):
-        # Clear existing route points (replacing with new set)
         RotaPonto.query.filter_by(rota_id=rota.id).delete()
         db.session.flush()
 
@@ -475,20 +469,13 @@ def add_ponto(gestor_id: str, rota_id: str, data: dict[str, Any]) -> None:
             ordem = p.get("ordem", 1)
             sentido = p.get("sentido", "AMBOS")
 
-            # Case 1: Link existing point by ID
             if ponto_id:
-                existing_ponto = Ponto.query.get(ponto_id)
-                if not existing_ponto:
-                    raise NotFoundError(f"Ponto {ponto_id} não encontrado")
-                if existing_ponto.prefeitura_id != rota.prefeitura_id:
-                    raise ForbiddenError(f"O ponto {ponto_id} pertence a outra prefeitura")
-
+                _exigir_ponto_da_prefeitura(ponto_id, rota.prefeitura_id)
                 novo_rota_ponto = RotaPonto(
                     rota_id=rota.id, ponto_id=ponto_id, ordem=ordem, sentido=sentido
                 )
                 db.session.add(novo_rota_ponto)
 
-            # Case 2: Create new point with coordinates
             else:
                 nome_p = p.get("nome")
                 lat = p.get("latitude")
@@ -558,7 +545,6 @@ def get_horarios(user_id: str, rota_id: str) -> list:
     Raises: NotFoundError, ForbiddenError
     """
     rota = _get_rota_para_leitura(user_id, rota_id)
-
     return rota.grade_horarios
 
 
@@ -568,9 +554,7 @@ def get_by_id(user_id: str, rota_id: str) -> Rota:
 
     Raises: NotFoundError, ForbiddenError
     """
-    rota = _get_rota_para_leitura(user_id, rota_id)
-
-    return rota
+    return _get_rota_para_leitura(user_id, rota_id)
 
 
 def update_rota(user_id: str, rota_id: str, data: dict[str, Any]) -> Rota:
@@ -602,7 +586,6 @@ def update_rota(user_id: str, rota_id: str, data: dict[str, Any]) -> Rota:
     if not rota:
         raise NotFoundError("Rota não encontrada")
 
-    # Resource ownership validation
     if rota.prefeitura_id != user.prefeitura_id:
         audit_logger.log_security_event(
             event_type="unauthorized_route_update",
@@ -727,7 +710,6 @@ def delete_rota(user_id: str, rota_id: str) -> None:
     if not rota:
         raise NotFoundError("Rota não encontrada")
 
-    # Resource ownership validation
     if rota.prefeitura_id != user.prefeitura_id:
         audit_logger.log_security_event(
             event_type="unauthorized_route_deletion",
@@ -744,10 +726,8 @@ def delete_rota(user_id: str, rota_id: str) -> None:
         )
         raise ForbiddenError("Acesso negado")
 
+    rota_nome = rota.nome
     with transactional(db.session):
-        # Store route name for audit log
-        rota_nome = rota.nome
-
         db.session.delete(rota)
 
     audit_logger.log_user_action(
@@ -782,7 +762,6 @@ def get_pontos_by_rota(
     """Pontos da rota em ordem. Com `sentido` (IDA ou VOLTA), só os que valem naquele sentido."""
     _get_rota_para_leitura(user_id, rota_id)
 
-    # joinedload traz ponto e instituição na mesma query (evita N+1)
     rota_pontos = (
         RotaPonto.query.filter_by(rota_id=rota_id)
         .options(
@@ -820,7 +799,6 @@ def get_pontos_by_rota(
 
 
 def _lista_ordem_instituicoes(rota_id: Any) -> list[dict[str, Any]]:
-    # joinedload traz a instituição na mesma query (evita N+1)
     linhas = (
         RotaInstituicaoOrdem.query.filter_by(rota_id=rota_id)
         .options(joinedload(RotaInstituicaoOrdem.instituicao))
@@ -866,13 +844,9 @@ def set_ordem_instituicoes(
     rota = _get_rota_do_tenant(user_id, rota_id)
     _exige_gestor_ou_motorista(user_id)
 
-    ids: list[Any] = []
-    vistos: set[Any] = set()
-    for item in instituicao_ids:
-        if item in vistos:
-            raise ValidationError("Instituições repetidas na lista")
-        vistos.add(item)
-        ids.append(item)
+    ids = list(instituicao_ids)
+    if len(set(ids)) != len(ids):
+        raise ValidationError("Instituições repetidas na lista")
 
     if ids:
         encontradas = Instituicao.query.filter(Instituicao.id.in_(ids)).all()

@@ -191,10 +191,6 @@ class ViagemListQuerySchema(BaseSchema):
 # ==========================================
 
 
-class MessageResponseSchema(BaseSchema):
-    message = fields.String(required=True)
-
-
 class ViagemLoteResponseSchema(BaseSchema):
     total_rotas_analisadas = fields.Integer(required=True)
     viagens_criadas = fields.Integer(required=True)
@@ -457,7 +453,6 @@ class ViagemAgendaAlunoResponseSchema(BaseSchema):
     ponto_embarque_id = fields.Method("get_ponto_embarque_id")
     ponto_destino_id = fields.Method("get_ponto_destino_id")
     precisa_escolher_ponto = fields.Method("get_precisa_escolher_ponto")
-    # Trip status and capacity — exposed so students can see bus occupancy
     status_viagem = fields.Method("get_status_viagem")
     motivo_cancelamento = fields.String(allow_none=True)
     alunos_confirmados_count = fields.Method("get_alunos_confirmados_count")
