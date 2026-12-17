@@ -154,7 +154,7 @@ def test_auto_cadastro_persiste_cpf_e_email_crus(_db, instituicao):
     #
     # A causa raiz continua aberta no B49: `auto_cadastro` grava o CPF cru e o
     # `user_service` grava só os dígitos, então as duas rotas de cadastro
-    # divergem e a mensagem 409 é genérica em vez de nomear o campo.
+    # divergem. A mensagem nomeia o campo pela restrição (ver `REPETIDOS`).
     with pytest.raises(ConflictError) as exc:
         auto_cadastro(
             signup_payload(
@@ -162,7 +162,7 @@ def test_auto_cadastro_persiste_cpf_e_email_crus(_db, instituicao):
             )
         )
     assert exc.value.status_code == 409
-    assert str(exc.value) == "Violação de integridade"
+    assert (str(exc.value), exc.value.field) == ("Já existe uma conta com este CPF.", "cpf")
 
 
 def test_auto_cadastro_instituicao_inexistente(_db):

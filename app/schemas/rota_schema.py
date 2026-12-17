@@ -43,7 +43,7 @@ class RotaHorarioCreateRequestSchema(BaseSchema):
 class RotaCreateRequestSchema(BaseSchema):
     """Schema for creating a new route."""
 
-    nome = fields.String(required=True)
+    nome = fields.String(required=True, validate=validate.Length(min=1, max=100))
     motorista_padrao_id = fields.String(load_default=None)
     veiculo_padrao_id = fields.String(load_default=None)
     pontos = fields.List(fields.Nested(RotaPontoAddRequestSchema), load_default=[])
@@ -57,9 +57,11 @@ class RotaUpdateRequestSchema(BaseSchema):
     Pass null explicitly to clear an assignment (e.g. motorista_padrao_id=null).
     """
 
-    nome = fields.String()
+    nome = fields.String(validate=validate.Length(min=1, max=100))
     motorista_padrao_id = fields.String(allow_none=True)
     veiculo_padrao_id = fields.String(allow_none=True)
+    # A versão que a tela leu. Sem ela (app antigo) a edição não é conferida.
+    versao = fields.Integer()
 
 
 class RotaInscricaoRequestSchema(BaseSchema):
@@ -86,6 +88,7 @@ class RotaResponseSchema(BaseSchema):
     motorista_id = fields.Method("get_motorista_id")
     veiculo_id = fields.Method("get_veiculo_id")
     prefeitura_id = fields.String()
+    versao = fields.Integer()
     municipio_nome = fields.Method("get_municipio_nome")
     municipio_uf = fields.Method("get_municipio_uf")
 

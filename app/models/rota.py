@@ -25,6 +25,9 @@ class Rota(db.Model):
         UUID(as_uuid=True), db.ForeignKey("onibus.id", ondelete="SET NULL")
     )
 
+    # Conta as edições: quem grava com uma versão antiga é recusado (ver travar_para_edicao).
+    versao = db.Column(db.Integer, nullable=False, default=1, server_default="1")
+
     created_at = db.Column(db.DateTime(timezone=True), server_default=db.func.now())
     updated_at = db.Column(
         db.DateTime(timezone=True), server_default=db.func.now(), onupdate=db.func.now()
@@ -42,6 +45,15 @@ class Rota(db.Model):
         "HorarioRota", back_populates="rota", cascade="all, delete-orphan"
     )
     alunos_inscritos = relationship("RotaAluno", backref="rota", cascade="all, delete-orphan")
+
+
+# Maiúsculas e espaços nas pontas não fazem um nome diferente. Cada prefeitura tem os seus nomes.
+db.Index(
+    "uq_rota_prefeitura_nome",
+    Rota.prefeitura_id,
+    db.func.lower(db.func.btrim(Rota.nome)),
+    unique=True,
+)
 
 
 class RotaPonto(db.Model):

@@ -10,7 +10,7 @@ from app.core.exceptions import (
     NotFoundError,
     ValidationError,
 )
-from app.core.transaction import transactional
+from app.core.transaction import transactional, travar_para_edicao
 from app.models.base import db
 from app.models.enum import UserRole
 from app.models.onibus import Onibus
@@ -100,6 +100,7 @@ def update_onibus(user_id: str, onibus_id: str, data: dict[str, Any]) -> Onibus:
         raise ForbiddenError("Proibido alterar dados de outra prefeitura")
 
     with transactional():
+        travar_para_edicao(Onibus, onibus.id, data.get("versao"))
         if placa := data.get("placa"):
             placa = placa.upper().strip()
             existing = Onibus.query.filter_by(placa=placa).first()

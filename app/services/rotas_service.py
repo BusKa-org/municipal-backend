@@ -9,11 +9,12 @@ from sqlalchemy.orm import joinedload
 
 from app.core.authz import exigir_motorista_e_onibus_da_prefeitura
 from app.core.exceptions import (
+    ConflictError,
     ForbiddenError,
     NotFoundError,
     ValidationError,
 )
-from app.core.transaction import transactional
+from app.core.transaction import transactional, travar_para_edicao
 from app.models.base import db
 from app.models.enum import DiaDaSemana, SentidoViagem, StatusViagem, UserRole
 from app.models.geo import Instituicao, Ponto
@@ -457,6 +458,8 @@ def add_ponto(gestor_id: str, rota_id: str, data: dict[str, Any]) -> None:
         raise ValidationError("A rota deve conter pelo menos um ponto válido")
 
     with transactional():
+        # Duas listas gravadas ao mesmo tempo se misturariam: a segunda espera a primeira.
+        travar_para_edicao(Rota, rota.id)
         # Clear existing route points (replacing with new set)
         RotaPonto.query.filter_by(rota_id=rota.id).delete()
         db.session.flush()
@@ -525,6 +528,20 @@ def add_horario(gestor_id: str, rota_id: str, data: dict[str, Any]) -> HorarioRo
         raise ValidationError("Selecione pelo menos um dia da semana")
 
     with transactional():
+        travar_para_edicao(Rota, rota.id)
+        repetido = (
+            HorarioRota.query.join(DiasOperacao)
+            .filter(
+                HorarioRota.rota_id == rota.id,
+                HorarioRota.horario_saida == data.get("horario_saida"),
+                HorarioRota.sentido == SentidoViagem(data.get("sentido")),
+                DiasOperacao.dia.in_([DiaDaSemana(dia) for dia in dias_list]),
+            )
+            .first()
+        )
+        if repetido:
+            raise ConflictError("A rota já tem esta saída em um dos dias escolhidos.")
+
         novo_horario = HorarioRota(
             rota_id=rota.id,
             horario_saida=data.get("horario_saida"),
@@ -618,6 +635,7 @@ def update_rota(user_id: str, rota_id: str, data: dict[str, Any]) -> Rota:
     )
 
     with transactional():
+        travar_para_edicao(Rota, rota.id, data.get("versao"))
         if "nome" in data:
             rota.nome = data.get("nome")
             updated_fields.append("nome")
@@ -841,6 +859,7 @@ def set_ordem_instituicoes(
                 raise ValidationError("Instituição de outra prefeitura")
 
     with transactional():
+        travar_para_edicao(Rota, rota.id)
         RotaInstituicaoOrdem.query.filter_by(rota_id=rota.id).delete()
         for posicao, inst_id in enumerate(ids):
             db.session.add(

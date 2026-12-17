@@ -18,6 +18,9 @@ class Onibus(db.Model):
     modelo = db.Column(db.String(50))
     capacidade = db.Column(db.Integer, nullable=False)
 
+    # Conta as edições: quem grava com uma versão antiga é recusado (ver travar_para_edicao).
+    versao = db.Column(db.Integer, nullable=False, default=1, server_default="1")
+
     created_at = db.Column(db.DateTime(timezone=True), server_default=db.func.now())
 
     def __repr__(self):

@@ -65,6 +65,7 @@ def register_models(api):
             "nome": fields.String(required=True, description="Nome da rota"),
             "motorista_padrao_id": fields.String(description="UUID do motorista padrão"),
             "veiculo_padrao_id": fields.String(description="UUID do veículo padrão"),
+            "versao": fields.Integer(description="Versão lida; 409 se outra pessoa já alterou"),
         },
     )
 
@@ -76,6 +77,7 @@ def register_models(api):
             "motorista_id": fields.String(description="UUID do motorista padrão"),
             "veiculo_id": fields.String(description="UUID do veículo padrão"),
             "prefeitura_id": fields.String(description="UUID da prefeitura"),
+            "versao": fields.Integer(description="Versão do cadastro, para editar com segurança"),
             "municipio_nome": fields.String(description="Nome do município"),
             "municipio_uf": fields.String(description="UF do município"),
         },
