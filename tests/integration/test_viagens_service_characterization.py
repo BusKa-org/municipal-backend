@@ -708,7 +708,7 @@ def test_gerar_viagem_duplicada_409(_db, gestor, rota):
     with pytest.raises(ConflictError) as exc:
         gerar_viagem(str(gestor.user.id), {"rota_id": str(rota.id), "data": alvo})
 
-    assert "Viagem já gerada para este dia/horário" in exc.value.message
+    assert "Já existe uma viagem desta rota em" in exc.value.message
 
 
 def test_gerar_viagem_aceita_motorista_como_papel(_db, motorista, rota):

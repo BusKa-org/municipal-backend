@@ -413,6 +413,58 @@ def relatorio(gestor_id: str, filtros: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def relatorio_por_aluno(gestor_id: str, filtros: dict[str, Any]) -> dict[str, Any]:
+    """Frequência de cada aluno nas viagens realizadas das rotas em que está inscrito.
+
+    Quem não confirmou nenhuma também aparece, com zero. Aluno de outro município aparece sem nome.
+    """
+    prefeitura_id = get_gestor_or_403(gestor_id).prefeitura_id
+    confirmou = AlunosConfirmados.confirmacao.is_(True)
+    da_casa = Aluno.prefeitura_id == prefeitura_id
+    consulta = (
+        db.session.query(
+            Aluno.id,
+            case((da_casa, Aluno.nome), else_="Aluno de outro município").label("nome"),
+            case((da_casa, Instituicao.nome)).label("instituicao"),
+            func.count().label("viagens"),
+            func.count().filter(confirmou).label("presencas"),
+            func.count(Viagem.data.distinct()).filter(confirmou).label("dias"),
+            func.max(Viagem.data).filter(confirmou).label("ultima"),
+        )
+        .select_from(AlunosConfirmados)
+        .join(Aluno, AlunosConfirmados.aluno_id == Aluno.id)
+        .outerjoin(Instituicao, Aluno.instituicao_id == Instituicao.id)
+        .join(Viagem, AlunosConfirmados.viagem_id == Viagem.id)
+        .join(HorarioRota, Viagem.horario_rota_id == HorarioRota.id)
+        .join(Rota, HorarioRota.rota_id == Rota.id)
+        .filter(
+            Rota.prefeitura_id == prefeitura_id,
+            Viagem.status == StatusViagem.FINALIZADA,
+            Viagem.data.between(filtros["data_inicio"], filtros["data_fim"]),
+        )
+        .group_by(Aluno.id, Aluno.nome, Aluno.prefeitura_id, Instituicao.nome)
+        .order_by(case((da_casa, 0), else_=1), "nome", Aluno.id)
+    )
+    if filtros["rota_id"]:
+        consulta = consulta.filter(Rota.id.in_(filtros["rota_id"]))
+    if filtros["q"]:
+        # Só os da prefeitura: achar pelo nome revelaria quem é o aluno de fora.
+        consulta = buscar(consulta.filter(da_casa), filtros["q"], Aluno.nome, Instituicao.nome)
+
+    def montar(linha: Any) -> dict[str, Any]:
+        return {
+            "id": str(linha.id),
+            "nome": linha.nome,
+            "instituicao": linha.instituicao,
+            "viagens": linha.viagens,
+            "presencas": linha.presencas,
+            "dias": linha.dias,
+            "ultima": linha.ultima.isoformat() if linha.ultima else None,
+        }
+
+    return pagina(consulta, filtros, montar)
+
+
 def relatorio_por_rota(gestor_id: str, filtros: dict[str, Any]) -> dict[str, Any]:
     prefeitura_id = get_gestor_or_403(gestor_id).prefeitura_id
     v = _viagens_do_relatorio(prefeitura_id, filtros)

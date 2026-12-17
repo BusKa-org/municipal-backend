@@ -3,7 +3,7 @@ from marshmallow import fields, validate
 from app.schemas.common import BaseSchema
 
 from .horario_schema import HorarioResponseSchema
-from .ponto_schema import PontoFlatResponseSchema
+from .ponto_schema import LATITUDE, LONGITUDE, PontoFlatResponseSchema
 
 # ==========================================
 # Input Schemas (Validation)
@@ -20,10 +20,25 @@ class RotaPontoAddRequestSchema(BaseSchema):
     )
 
 
+class RotaParadaRequestSchema(BaseSchema):
+    """Parada que já existe (`ponto_id`) ou nova (`nome`, `latitude` e `longitude`)."""
+
+    ponto_id = fields.UUID(load_default=None, allow_none=True)
+    ordem = fields.Integer(required=True)
+    sentido = fields.String(
+        load_default="AMBOS", validate=validate.OneOf(["AMBOS", "IDA", "VOLTA"])
+    )
+    nome = fields.String(validate=validate.Length(min=1, max=100))
+    latitude = fields.Float(validate=LATITUDE)
+    longitude = fields.Float(validate=LONGITUDE)
+
+
 class RotaPontosAddRequestSchema(BaseSchema):
     """Schema for adding points to a route."""
 
-    pontos = fields.List(fields.Nested(RotaPontoAddRequestSchema), required=True)
+    pontos = fields.List(fields.Nested(RotaParadaRequestSchema), required=True)
+    # A versão da rota que a tela leu. Sem ela (app antigo), vale a última gravação.
+    versao = fields.Integer(load_default=None)
 
 
 class RotaInstituicoesOrdemRequestSchema(BaseSchema):

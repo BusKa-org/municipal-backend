@@ -14,7 +14,9 @@ from app.core.transaction import transactional
 from app.models.base import db
 from app.models.enum import UserRole
 from app.models.geo import Ponto
+from app.models.gestao import ALTERACAO
 from app.models.user import User
+from app.services.atividade_service import registrar
 
 logger = logging.getLogger(__name__)
 
@@ -93,9 +95,11 @@ def update_ponto(user_id: str, ponto_id: str, data: dict[str, Any]) -> Ponto:
 
     with transactional():
         # Update simple fields
+        nome_anterior = ponto.apelido
         for field in ("apelido", "latitude", "longitude"):
             if field in data:
                 setattr(ponto, field, data[field])
+        registrar(user, ALTERACAO, f"Alterou a parada {nome_anterior}", f"{ponto.apelido}, no mapa")
 
     return ponto
 

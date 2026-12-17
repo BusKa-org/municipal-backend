@@ -55,6 +55,26 @@ class ResumoDoDiaResource(Resource):
         return operacao_dia_service.resumo(get_jwt_identity()), 200
 
 
+@api.route("/dia/onibus")
+class OnibusEmAndamentoResource(Resource):
+    @api.doc("onibus_em_andamento")
+    @api.marshal_with(models["onibus_em_andamento"], code=HTTPStatus.OK)
+    @jwt_required()
+    def get(self):
+        """Posição de cada ônibus com viagem em andamento."""
+        return operacao_dia_service.onibus_em_andamento(get_jwt_identity()), 200
+
+
+@api.route("/viagens/<uuid:viagem_id>/mapa")
+class MapaDaViagemResource(Resource):
+    @api.doc("mapa_da_viagem")
+    @api.marshal_with(models["mapa_da_viagem"], code=HTTPStatus.OK)
+    @jwt_required()
+    def get(self, viagem_id):
+        """Paradas e posição do ônibus. Durante a viagem, a posição passa a vir mais vezes."""
+        return operacao_dia_service.mapa_da_viagem(get_jwt_identity(), viagem_id), 200
+
+
 # /dia/viagens é o caminho que a primeira versão do painel usa.
 @api.route("/viagens", "/dia/viagens")
 class ViagensDoPainelResource(Resource):
@@ -150,6 +170,17 @@ class RelatorioPorRotaResource(Resource):
         """Desempenho de cada rota no período, por página."""
         filtros = _filtros_do_relatorio()
         return painel_gestor_service.relatorio_por_rota(get_jwt_identity(), filtros), 200
+
+
+@api.route("/relatorio/alunos")
+class RelatorioPorAlunoResource(Resource):
+    @api.doc("painel_relatorio_alunos", params={**PAGINA, **PERIODO, "rota_id": "Pode repetir"})
+    @api.marshal_with(models["pagina_relatorio_alunos"], code=HTTPStatus.OK)
+    @jwt_required()
+    def get(self):
+        """Frequência de cada aluno no período, por página."""
+        filtros = _filtros_do_relatorio()
+        return painel_gestor_service.relatorio_por_aluno(get_jwt_identity(), filtros), 200
 
 
 @api.route("/viagens/<string:viagem_id>/progresso")

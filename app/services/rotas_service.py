@@ -24,6 +24,7 @@ from app.models.prefeitura import Prefeitura
 from app.models.rota import (
     DiasOperacao,
     HorarioRota,
+    PadraoPontosAluno,
     Rota,
     RotaAluno,
     RotaInstituicaoOrdem,
@@ -33,7 +34,7 @@ from app.models.rota import (
 from app.models.user import User
 from app.models.viagem import Viagem
 from app.services.atividade_service import mudanca, registrar
-from app.services.viagens_service import gerar_viagens_da_rota
+from app.services.viagens_service import atualizar_paradas_das_viagens, gerar_viagens_da_rota
 from app.utils import audit_logger, validate_uuid
 
 logger = logging.getLogger(__name__)
@@ -439,9 +440,46 @@ def create_rota(gestor_id: str, data: dict[str, Any]) -> Rota:
     return rota
 
 
+def _paradas_por_sentido(rota_id: Any) -> dict[SentidoViagem, set[Any]]:
+    paradas = RotaPonto.query.filter_by(rota_id=rota_id).all()
+    resultado = {}
+    for sentido in SentidoViagem:
+        resultado[sentido] = {parada.ponto_id for parada in pontos_no_sentido(paradas, sentido)}
+    return resultado
+
+
+def _esquecer_paradas_retiradas(
+    rota_id: Any, antes: dict[SentidoViagem, set[Any]], depois: dict[SentidoViagem, set[Any]]
+) -> None:
+    """Apaga dos pontos lembrados pelos alunos as paradas que a rota deixou de ter.
+
+    Sem isto, a confirmação com os pontos lembrados seria recusada sem explicar o motivo.
+    """
+    retiradas = {}
+    for sentido in SentidoViagem:
+        retiradas[sentido] = antes[sentido] - depois[sentido]
+
+    for inscricao in RotaAluno.query.filter_by(rota_id=rota_id):
+        if inscricao.ponto_embarque_padrao_id in retiradas[SentidoViagem.IDA]:
+            inscricao.ponto_embarque_padrao_id = None
+        if inscricao.ponto_desembarque_padrao_id in retiradas[SentidoViagem.VOLTA]:
+            inscricao.ponto_desembarque_padrao_id = None
+
+    lembrados = (
+        db.session.query(PadraoPontosAluno, HorarioRota.sentido)
+        .join(HorarioRota, PadraoPontosAluno.horario_rota_id == HorarioRota.id)
+        .filter(HorarioRota.rota_id == rota_id)
+    )
+    for lembrado, sentido in lembrados:
+        if lembrado.ponto_embarque_id in retiradas[sentido]:
+            lembrado.ponto_embarque_id = None
+        if lembrado.ponto_desembarque_id in retiradas[sentido]:
+            lembrado.ponto_desembarque_id = None
+
+
 def add_ponto(gestor_id: str, rota_id: str, data: dict[str, Any]) -> None:
     """
-    Add points to a route.
+    Troca as paradas da rota pelas da lista, também nas viagens que ainda não saíram.
 
     Raises: ForbiddenError, NotFoundError, ValidationError, AppError
     """
@@ -463,7 +501,8 @@ def add_ponto(gestor_id: str, rota_id: str, data: dict[str, Any]) -> None:
 
     with transactional():
         # Duas listas gravadas ao mesmo tempo se misturariam: a segunda espera a primeira.
-        travar_para_edicao(Rota, rota.id)
+        travar_para_edicao(Rota, rota.id, data.get("versao"))
+        antes = _paradas_por_sentido(rota.id)
         # Clear existing route points (replacing with new set)
         RotaPonto.query.filter_by(rota_id=rota.id).delete()
         registrar(
@@ -511,6 +550,10 @@ def add_ponto(gestor_id: str, rota_id: str, data: dict[str, Any]) -> None:
                     rota_id=rota.id, ponto_id=ponto.id, ordem=ordem, sentido=sentido
                 )
                 db.session.add(novo_rota_ponto)
+
+        db.session.flush()
+        _esquecer_paradas_retiradas(rota.id, antes, _paradas_por_sentido(rota.id))
+        atualizar_paradas_das_viagens(rota.id)
 
 
 def add_horario(gestor_id: str, rota_id: str, data: dict[str, Any]) -> HorarioRota:

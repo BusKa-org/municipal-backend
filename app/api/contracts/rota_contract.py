@@ -30,12 +30,26 @@ def register_models(api):
         },
     )
 
+    rota_parada_request = api.model(
+        "RotaParadaRequest",
+        {
+            "ponto_id": fields.String(description="UUID da parada que já existe"),
+            "nome": fields.String(description="Nome da parada nova (sem ponto_id)"),
+            "latitude": fields.Float(description="Da parada nova"),
+            "longitude": fields.Float(description="Da parada nova"),
+            "ordem": fields.Integer(required=True, description="Ordem na rota"),
+            "sentido": fields.String(description="AMBOS (padrão), IDA ou VOLTA"),
+        },
+    )
+
     rota_pontos_add_request = api.model(
         "RotaPontosAddRequest",
         {
             "pontos": fields.List(
-                fields.Nested(rota_ponto_add_request), description="Pontos da rota"
+                fields.Nested(rota_parada_request),
+                description="Todas as paradas: a lista substitui a atual",
             ),
+            "versao": fields.Integer(description="Versão da rota que a tela leu"),
         },
     )
 

@@ -92,6 +92,8 @@ class ViagemCreateRequestSchema(BaseSchema):
 
     rota_id = fields.UUID(required=True)
     data = fields.Date(required=True)
+    # Com ele, a viagem pode ser em um dia em que a rota não costuma rodar.
+    horario_id = fields.UUID(load_default=None, allow_none=True)
 
 
 class ViagemLoteRequestSchema(BaseSchema):

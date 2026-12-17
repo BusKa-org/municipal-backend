@@ -135,6 +135,67 @@ def _popular_dados_da_viagem(viagem_obj: Viagem, rota_obj: Rota, horario: Horari
         ordem_real += 1
 
 
+def _paradas_da_viagem(novas: list[Any], atuais: list[Any], em_uso: set[Any]) -> list[Any]:
+    """As `novas` paradas, mais as `atuais` que a rota perdeu e algum confirmado ainda vai usar.
+
+    A parada mantida fica logo depois da que vinha antes dela.
+    """
+    resultado = list(novas)
+    posicao = 0
+    for ponto_id in atuais:
+        if ponto_id in resultado:
+            posicao = resultado.index(ponto_id) + 1
+        elif ponto_id in em_uso:
+            resultado.insert(posicao, ponto_id)
+            posicao += 1
+    return resultado
+
+
+def atualizar_paradas_das_viagens(rota_id: Any) -> None:
+    """Leva as paradas da rota para as viagens que ainda não saíram. Use dentro de `transactional`."""
+    paradas_da_rota = RotaPonto.query.filter_by(rota_id=rota_id).order_by(RotaPonto.ordem).all()
+    viagens = (
+        Viagem.query.join(HorarioRota, Viagem.horario_rota_id == HorarioRota.id)
+        .filter(
+            HorarioRota.rota_id == rota_id,
+            Viagem.status == StatusViagem.AGENDADA,
+            Viagem.data >= date.today(),
+        )
+        .options(
+            joinedload(Viagem.horario_rota),
+            selectinload(Viagem.pontos_visitados),
+            selectinload(Viagem.alunos_confirmados),
+        )
+        # Trava contra o início: a viagem que começa agora fica com as paradas que tinha.
+        .with_for_update(of=Viagem)
+        .all()
+    )
+    for viagem in viagens:
+        em_uso = set()
+        for confirmado in viagem.alunos_confirmados:
+            if confirmado.confirmacao:
+                em_uso.add(confirmado.ponto_embarque_id)
+                em_uso.add(confirmado.ponto_destino_id)
+        novas = []
+        for parada in pontos_no_sentido(paradas_da_rota, viagem.horario_rota.sentido):
+            novas.append(parada.ponto_id)
+        atuais = {}
+        for parada_atual in viagem.pontos_visitados:
+            atuais[parada_atual.ponto_id] = parada_atual
+
+        finais = _paradas_da_viagem(novas, list(atuais), em_uso)
+        for ponto_id, parada_atual in atuais.items():
+            if ponto_id not in finais:
+                db.session.delete(parada_atual)
+        for ordem, ponto_id in enumerate(finais, start=1):
+            if ponto_id in atuais:
+                atuais[ponto_id].ordem = ordem
+            else:
+                db.session.add(
+                    ViagemPonto(viagem_id=viagem.id, ponto_id=ponto_id, ordem=ordem, visitado=False)
+                )
+
+
 def get_proximas_viagens_aluno(
     user_id: str,
     limit: int | None = None,
@@ -582,16 +643,27 @@ def gerar_viagem(user_id: str, data_input: dict) -> Viagem:
         raise ForbiddenError("Acesso negado")
     exigir_motorista_e_onibus_da_prefeitura(user.prefeitura_id, motorista_id, None)
 
-    dia_semana = _get_dia_semana_enum(data_viagem)
-
-    horario_selecionado = (
-        db.session.query(HorarioRota)
-        .join(DiasOperacao)
-        .filter(HorarioRota.rota_id == rota.id, DiasOperacao.dia == dia_semana)
-        .first()
-    )
-    if not horario_selecionado:
-        raise NotFoundError(f"Horário não encontrado para a rota {rota.nome} no dia {dia_semana}")
+    horario_id = data_input.get("horario_id")
+    if horario_id:
+        # Viagem extra: o horário escolhido vale em qualquer dia, como um sábado de reposição.
+        if data_viagem < date.today():
+            raise ValidationError("Escolha hoje ou uma data futura", details={"field": "data"})
+        horario_selecionado = HorarioRota.query.filter_by(id=horario_id, rota_id=rota.id).first()
+        if not horario_selecionado:
+            raise NotFoundError("Horário não encontrado nesta rota")
+        motorista_id = motorista_id or rota.motorista_padrao_id
+    else:
+        dia_semana = _get_dia_semana_enum(data_viagem)
+        horario_selecionado = (
+            db.session.query(HorarioRota)
+            .join(DiasOperacao)
+            .filter(HorarioRota.rota_id == rota.id, DiasOperacao.dia == dia_semana)
+            .first()
+        )
+        if not horario_selecionado:
+            raise NotFoundError(
+                f"Horário não encontrado para a rota {rota.nome} no dia {dia_semana}"
+            )
 
     existente = (
         db.session.query(Viagem.id)
@@ -600,7 +672,8 @@ def gerar_viagem(user_id: str, data_input: dict) -> Viagem:
     )
     if existente:
         raise ConflictError(
-            f"Viagem já gerada para este dia/horário: {data_viagem} {horario_selecionado.horario_saida.strftime('%H:%M')}"
+            f"Já existe uma viagem desta rota em {data_viagem.strftime('%d/%m/%Y')} às "
+            f"{horario_selecionado.horario_saida.strftime('%H:%M')}."
         )
 
     with transactional():
@@ -1179,6 +1252,17 @@ def _info_observadores(viagem: Viagem, agora: datetime) -> dict:
     return {"observadores": observadores, "intervalo_sugerido_segundos": intervalo}
 
 
+def marcar_observador(viagem: Viagem) -> None:
+    """Alguém está olhando o mapa: o app do motorista passa a mandar a posição mais vezes."""
+    agora = datetime.now(UTC)
+    eram_observadores = _info_observadores(viagem, agora)["observadores"]
+    viagem.localizacao_solicitada_em = agora
+    db.session.commit()
+    # Transição sem observador -> com observador: acorda o app do motorista.
+    if not eram_observadores:
+        _pedir_localizacao_ao_motorista(viagem)
+
+
 def _pedir_localizacao_ao_motorista(viagem: Viagem) -> None:
     motorista = db.session.get(User, viagem.motorista_id) if viagem.motorista_id else None
     if motorista is None:
@@ -1405,13 +1489,7 @@ def obter_localizacao_onibus(user_id: str, viagem_id: str, sem_erro: bool = Fals
     # A consulta do próprio motorista não conta como observador.
     if user.role != UserRole.MOTORISTA:
         registrar_evento_aluno(viagem.id, user.id, "viu_mapa")
-        agora = datetime.now(UTC)
-        eram_observadores = _info_observadores(viagem, agora)["observadores"]
-        viagem.localizacao_solicitada_em = agora
-        db.session.commit()
-        # Transição sem observador -> com observador: acorda o app do motorista.
-        if not eram_observadores:
-            _pedir_localizacao_ao_motorista(viagem)
+        marcar_observador(viagem)
 
     # Paradas em que o motorista já chegou (confirmadas por ele ou detectadas): o app do aluno usa
     # isto para saber qual é a próxima parada, sem pedir outra rota.
