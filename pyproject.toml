@@ -145,15 +145,15 @@ dev = [
     "factory-boy>=3.3.0",
     "requests>=2.32.0",
     "pytest-xdist>=3.6.0",
-    "black>=24.0.0",
+    "black>=26.10.1",
     "ruff>=0.2.0",
     "mypy>=1.8.0",
     "pre-commit>=3.6.0",
     "bandit>=1.9.4",
     "pip-audit>=2.7.0",
     "types-requests>=2.33.0.20260408",
-    # Transitive via pre-commit, pinned for PYSEC-2026-4011..4014.
-    "virtualenv>=21.14.5",
+    # Transitive via pre-commit, pinned for PYSEC-2026-4011..4014, 4372, 4402.
+    "virtualenv>=21.14.13",
     "pytest-testmon>=2.1",
 ]
 
