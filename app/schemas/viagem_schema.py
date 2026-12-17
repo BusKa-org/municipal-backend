@@ -434,7 +434,13 @@ class ViagemAgendaQuerySchema(BaseSchema):
 
 
 class ViagemAgendaAlunoResponseSchema(BaseSchema):
-    """Agenda do aluno. Os campos de confirmação vêm do registro do próprio aluno (pelo JWT)."""
+    """
+    Agenda payload for a student's upcoming trips.
+
+    Viagem.alunos_confirmados carries every student confirmed on the trip, so
+    the confirmation fields are resolved from the caller's JWT identity rather
+    than from the position of the record in that list.
+    """
 
     viagem_id = fields.Method("get_viagem_id")
     data = fields.Date()
@@ -463,6 +469,7 @@ class ViagemAgendaAlunoResponseSchema(BaseSchema):
         return 0
 
     def get_total_alunos(self, obj):
+        """Total students subscribed to the route."""
         pre_calculado = getattr(obj, "total_alunos_rota", None)
         if pre_calculado is not None:
             return pre_calculado
@@ -471,7 +478,15 @@ class ViagemAgendaAlunoResponseSchema(BaseSchema):
         return 0
 
     def _find_confirmacao(self, obj):
-        """Registro de confirmação de quem fez a requisição; None se não der para identificá-lo."""
+        """
+        Return the confirmation record belonging to the student making the
+        request, or None if there is none.
+
+        Viagem.alunos_confirmados holds every student confirmed on the trip,
+        so it must be filtered here. When the caller cannot be identified we
+        return None instead of guessing, so that a record is never attributed
+        to the wrong student.
+        """
         try:
             aluno_id = get_jwt_identity()
         except RuntimeError:

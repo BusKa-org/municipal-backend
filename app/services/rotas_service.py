@@ -49,11 +49,15 @@ def list_all_rotas(
     uf: str | None = None,
     incluir_outras: bool = False,
 ) -> list[Rota]:
-    """Rotas visíveis ao usuário, em páginas e em ordem alfabética.
+    """
+    Rotas visíveis ao usuário, em páginas e em ordem alfabética.
 
     Gestor e motorista veem só as da própria prefeitura. O aluno vê as da própria prefeitura e,
     com `incluir_outras`, as de prefeituras ativas que aceitam alunos de fora. `q` busca no nome
     da rota e no nome do município; `uf` filtra pelo estado do município.
+
+    Raises:
+        NotFoundError: If user not found
     """
     validate_uuid(user_id, "User ID")
     user = User.query.get(user_id)
@@ -101,6 +105,8 @@ def _get_rota_para_leitura(user_id: str, rota_id: str) -> Rota:
 
     Gestor e motorista: só da própria prefeitura. Aluno: da própria prefeitura, de uma rota em
     que já está inscrito ou de uma prefeitura que aceita alunos de fora. Nunca vale para escrita.
+
+    Raises: NotFoundError, ForbiddenError
     """
     user = User.query.get(user_id)
     if not user:
@@ -151,7 +157,14 @@ def set_abertura_municipal(user_id: str, aceita: bool) -> dict[str, Any]:
 
 
 def _get_rota_do_tenant(user_id: str, rota_id: str) -> Rota:
-    """Resolve a rota garantindo que ela é da prefeitura de quem pediu."""
+    """Resolve a rota garantindo que ela é da prefeitura de quem pediu.
+
+    Guarda única das três leituras de rota. Antes, `get_by_id` e `get_horarios`
+    só comparavam a prefeitura para GESTOR e MOTORISTA, deixando ALUNO passar,
+    e `get_pontos_by_rota` não comparava nada.
+
+    Raises: NotFoundError, ForbiddenError
+    """
     user = User.query.get(user_id)
     if not user:
         raise NotFoundError("Usuário não encontrado")
@@ -167,7 +180,7 @@ def _get_rota_do_tenant(user_id: str, rota_id: str) -> Rota:
 
 
 def list_my_rotas(user_id: str) -> list[Rota]:
-    """Rotas ligadas ao usuário: inscrições do aluno, rotas do motorista ou da prefeitura."""
+    """List routes linked to the logged-in user."""
     validate_uuid(user_id, "User ID")
     user = User.query.get(user_id)
     if not user:
@@ -187,7 +200,22 @@ def list_my_rotas(user_id: str) -> list[Rota]:
 
 
 def gerenciar_inscricao_aluno(user_id: str, rota_id: str, data: dict[str, Any]) -> dict[str, Any]:
-    """Inscreve ou desinscreve o aluno na rota (`acao`: 'inscrever' ou 'desinscrever')."""
+    """
+    Manage student subscription to a route.
+
+    Args:
+        user_id: ID of the student
+        rota_id: ID of the route
+        data: Dictionary with 'acao' field ('inscrever' or 'desinscrever')
+
+    Returns:
+        Success message dictionary
+
+    Raises:
+        ForbiddenError: If user is not a student or route is from different prefeitura
+        NotFoundError: If user or route not found
+        ValidationError: If action is invalid
+    """
     validate_uuid(user_id, "User ID")
     validate_uuid(rota_id, "Rota ID")
 
@@ -321,7 +349,11 @@ def esquecer_meu_ponto_embarque(user_id: str, rota_id: str) -> dict[str, Any]:
 
 
 def create_rota(gestor_id: str, data: dict[str, Any]) -> Rota:
-    """Cria a rota, com pontos e horários opcionais, e gera as viagens dela."""
+    """
+    Create a new route with optional points and schedules.
+
+    Raises: ForbiddenError, ValidationError, AppError
+    """
     user = db.session.get(User, gestor_id)
     if not user or user.role not in (UserRole.GESTOR, UserRole.MOTORISTA):
         raise ForbiddenError("Permissão negada")
@@ -407,7 +439,11 @@ def _exigir_ponto_da_prefeitura(ponto_id: Any, prefeitura_id: Any) -> None:
 
 
 def add_ponto(gestor_id: str, rota_id: str, data: dict[str, Any]) -> None:
-    """Substitui os pontos da rota pelos enviados (existentes por id ou novos por coordenada)."""
+    """
+    Add points to a route.
+
+    Raises: ForbiddenError, NotFoundError, ValidationError, AppError
+    """
     user = User.query.get(gestor_id)
 
     if not user or user.role not in (UserRole.GESTOR, UserRole.MOTORISTA):
@@ -464,7 +500,11 @@ def add_ponto(gestor_id: str, rota_id: str, data: dict[str, Any]) -> None:
 
 
 def add_horario(gestor_id: str, rota_id: str, data: dict[str, Any]) -> HorarioRota:
-    """Adiciona um horário à rota e gera as viagens dele."""
+    """
+    Add a schedule to a route.
+
+    Raises: ForbiddenError, NotFoundError, ValidationError, AppError
+    """
     user = User.query.get(gestor_id)
     if not user or user.role != UserRole.GESTOR:
         raise ForbiddenError("Apenas gestores gerenciam horários")
@@ -499,16 +539,41 @@ def add_horario(gestor_id: str, rota_id: str, data: dict[str, Any]) -> HorarioRo
 
 
 def get_horarios(user_id: str, rota_id: str) -> list:
+    """
+    Get schedules for a route.
+
+    Raises: NotFoundError, ForbiddenError
+    """
     rota = _get_rota_para_leitura(user_id, rota_id)
     return rota.grade_horarios
 
 
 def get_by_id(user_id: str, rota_id: str) -> Rota:
+    """
+    Get route by ID.
+
+    Raises: NotFoundError, ForbiddenError
+    """
     return _get_rota_para_leitura(user_id, rota_id)
 
 
 def update_rota(user_id: str, rota_id: str, data: dict[str, Any]) -> Rota:
-    """Atualiza nome, motorista, ônibus ou duração da rota e repassa às viagens agendadas."""
+    """
+    Update route name, driver, vehicle, or estimated trip duration.
+
+    Args:
+        user_id: ID of the gestor updating the route
+        rota_id: ID of the route to update
+        data: Dictionary with fields to update
+
+    Returns:
+        Updated Rota object
+
+    Raises:
+        ForbiddenError: If user is not a gestor or resource ownership violation
+        NotFoundError: If user or route not found
+        AppError: If database operation fails
+    """
     validate_uuid(user_id, "User ID")
     validate_uuid(rota_id, "Rota ID")
 
@@ -621,7 +686,18 @@ def update_rota(user_id: str, rota_id: str, data: dict[str, Any]) -> Rota:
 
 
 def delete_rota(user_id: str, rota_id: str) -> None:
-    """Apaga a rota (só gestor da mesma prefeitura)."""
+    """
+    Delete a route.
+
+    Args:
+        user_id: ID of the gestor deleting the route
+        rota_id: ID of the route to delete
+
+    Raises:
+        ForbiddenError: If user is not a gestor or resource ownership violation
+        NotFoundError: If user or route not found
+        AppError: If database operation fails
+    """
     validate_uuid(user_id, "User ID")
     validate_uuid(rota_id, "Rota ID")
 
@@ -749,7 +825,10 @@ def _exige_gestor_ou_motorista(user_id: str) -> None:
 
 
 def get_ordem_instituicoes(user_id: str, rota_id: str) -> list[dict[str, Any]]:
-    """Ordem salva das instituições da rota (só o que já foi salvo)."""
+    """Ordem salva das instituições da rota (só o que já foi salvo).
+
+    Raises: NotFoundError, ForbiddenError
+    """
     rota = _get_rota_do_tenant(user_id, rota_id)
     _exige_gestor_ou_motorista(user_id)
     return _lista_ordem_instituicoes(rota.id)
@@ -758,7 +837,10 @@ def get_ordem_instituicoes(user_id: str, rota_id: str) -> list[dict[str, Any]]:
 def set_ordem_instituicoes(
     user_id: str, rota_id: str, instituicao_ids: list[Any]
 ) -> list[dict[str, Any]]:
-    """Substitui a ordem inteira das instituições da rota (0..n-1)."""
+    """Substitui a ordem inteira das instituições da rota (0..n-1).
+
+    Raises: NotFoundError, ForbiddenError, ValidationError
+    """
     rota = _get_rota_do_tenant(user_id, rota_id)
     _exige_gestor_ou_motorista(user_id)
 

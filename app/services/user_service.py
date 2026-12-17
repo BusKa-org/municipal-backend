@@ -173,7 +173,12 @@ def get_motoristas_by_municipio(gestor_id: str):
 
 
 def update_profile(user_id: str, data: dict[str, Any]) -> User:
-    """Update own profile fields (nome, telefone, receber_notificacoes). Motoristas may also update cnh."""
+    """
+    Update own profile fields (nome, telefone, receber_notificacoes).
+    Motoristas may also update cnh.
+
+    Raises: NotFoundError, ConflictError, ValidationError, AppError
+    """
     user = get_user_or_404(user_id)
 
     with transactional(db.session):
@@ -203,7 +208,11 @@ def update_profile(user_id: str, data: dict[str, Any]) -> User:
 
 
 def delete_motorista(gestor_id: str, motorista_id: str) -> None:
-    """Remove a motorista account (gestor only, same prefeitura)."""
+    """
+    Remove a motorista account (gestor only, same prefeitura).
+
+    Raises: ForbiddenError, NotFoundError, AppError
+    """
     gestor = get_gestor_or_403(gestor_id, "Apenas gestores podem remover motoristas")
 
     motorista = db.session.get(User, motorista_id)

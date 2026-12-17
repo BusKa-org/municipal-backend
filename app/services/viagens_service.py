@@ -79,7 +79,7 @@ def _get_dia_semana_enum(data_obj: date) -> DiaDaSemana:
 
 
 def _popular_dados_da_viagem(viagem_obj: Viagem, rota_obj: Rota, horario: HorarioRota) -> None:
-    """Copia os alunos inscritos e os pontos da rota (no sentido do horário) para a viagem."""
+    """Helper function that copies students and stops from route to trip."""
     inscricoes = db.session.query(RotaAluno).filter_by(rota_id=rota_obj.id).all()
 
     aluno_ids = [i.aluno_id for i in inscricoes]
@@ -355,6 +355,7 @@ def _lembrar_pontos_do_horario(aluno_id: Any, horario_id: Any, embarque: Any, de
 def confirmar_presenca_aluno(
     user_id: str, viagem_id: str, data: dict[str, Any]
 ) -> AlunosConfirmados:
+    """Student confirms or cancels attendance."""
     aluno = db.session.get(Aluno, user_id)
     if not aluno:
         raise ForbiddenError("Aluno não encontrado")
@@ -467,7 +468,11 @@ def _avisar_motorista_do_cancelamento(
 
 
 def listar_pontos_embarque(user_id: str, viagem_id: str) -> list[dict]:
-    """Pontos de embarque da rota da viagem, no sentido do horário."""
+    """
+    Retorna os pontos de embarque disponíveis para uma viagem específica.
+
+    Raises: ForbiddenError, NotFoundError, AppError
+    """
     aluno = db.session.get(User, user_id)
     if not aluno or aluno.role != UserRole.ALUNO:
         raise ForbiddenError("Acesso restrito a alunos")
@@ -519,7 +524,10 @@ def listar_pontos_embarque(user_id: str, viagem_id: str) -> list[dict]:
 
 
 def _resolver_horario(rota: Rota, dia: DiaDaSemana, horario_rota_id: Any) -> HorarioRota:
-    """Horário da rota no dia da semana: o pedido, ou o único que houver."""
+    """Horário da rota no dia da semana: o pedido, ou o único que houver.
+
+    Raises: NotFoundError, ValidationError
+    """
     if horario_rota_id is None:
         candidatos = (
             db.session.query(HorarioRota)
@@ -600,6 +608,7 @@ def exigir_alocacao_possivel(
     A viagem ocupa [saída, saída + duração); choca com outra agendada ou em andamento do
     mesmo motorista ou ônibus que se sobreponha. Toda criação de viagem e troca de
     motorista/ônibus passa por aqui.
+    Raises: ValidationError, ConflictError
     """
     if data_viagem < date.today():
         raise ValidationError("Não é possível gerar viagem para uma data passada")
@@ -621,7 +630,10 @@ def exigir_sem_sobreposicao(
     veiculo_id: Any,
     viagem_id: Any = None,
 ) -> None:
-    """Só a parte de exigir_alocacao_possivel que olha as outras viagens."""
+    """Só a parte de exigir_alocacao_possivel que olha as outras viagens.
+
+    Raises: ConflictError
+    """
     mesmo_recurso = _mesmo_recurso(motorista_id, veiculo_id)
     if not mesmo_recurso:
         return
@@ -664,7 +676,11 @@ def exigir_sem_sobreposicao(
 
 
 def gerar_viagem(user_id: str, data_input: dict) -> Viagem:
-    """Gera manualmente uma viagem de uma rota."""
+    """
+    Gera UMA viagem para UMA rota específica (Modo Manual).
+
+    Raises: ForbiddenError, NotFoundError, ValidationError, ConflictError, AppError
+    """
     user = db.session.get(User, user_id)
     if not user or user.role not in (UserRole.GESTOR, UserRole.MOTORISTA):
         raise ForbiddenError("Permissão negada")
@@ -1411,7 +1427,9 @@ def atualizar_localizacao(user_id: str, viagem_id: str, data: dict) -> dict:
 
 
 def obter_localizacao_onibus(user_id: str, viagem_id: str, sem_erro: bool = False) -> dict:
-    """Posição atual do ônibus, para o aluno confirmado ou o motorista da viagem.
+    """
+    Retorna a localização atual do ônibus (GPS do motorista) para uma viagem em andamento.
+    Aluno (confirmado na viagem) ou motorista da viagem podem consultar.
 
     Viagem fora de andamento responde 400; com sem_erro responde 200 sem posição, depois de conferir
     o acesso. É opt-in porque apps antigos tratam todo 200 como posição.
@@ -1512,9 +1530,13 @@ def atualizar_localizacao_aluno(user_id: str, viagem_id: str, data: dict) -> dic
 
 
 def gerar_viagens_periodo(gestor_id: str, dias_futuros: int = 14) -> int:
-    """Gera as viagens da prefeitura do gestor para os próximos N dias; devolve quantas criou.
+    """
+    Função centralizada para gerar viagens em lote para os próximos N dias.
+    Pode ser chamada tanto por Jobs em background quanto por ações de usuário.
 
-    Cada dia é isolado: uma falha em um dia não impede os seguintes.
+    Retorna o total de viagens criadas. Cada dia é isolado: uma falha em um dia
+    não impede os seguintes, já que antes um erro no dia 3 abortava os outros
+    11 em silêncio e o job ainda registrava sucesso.
     """
     hoje = date.today()
     total = 0
