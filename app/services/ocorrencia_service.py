@@ -8,10 +8,12 @@ from app.core.exceptions import ForbiddenError, NotFoundError, ValidationError
 from app.core.transaction import transactional
 from app.models.base import db
 from app.models.enum import StatusOcorrencia, TipoOcorrencia, UserRole
+from app.models.gestao import ALTERACAO
 from app.models.ocorrencia import Ocorrencia
 from app.models.rota import RotaAluno
 from app.models.user import Gestor, User
 from app.models.viagem import Viagem
+from app.services.atividade_service import registrar
 from app.services.notificacao_service import NotificacaoService
 from app.utils import audit_logger
 
@@ -145,5 +147,6 @@ class OcorrenciaService:
 
         with transactional():
             ocorrencia.status = StatusOcorrencia.RESOLVIDA
+            registrar(gestor, ALTERACAO, "Resolveu uma ocorrência", ocorrencia.descricao or "")
 
         return ocorrencia

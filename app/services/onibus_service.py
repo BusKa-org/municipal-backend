@@ -13,8 +13,10 @@ from app.core.exceptions import (
 from app.core.transaction import transactional, travar_para_edicao
 from app.models.base import db
 from app.models.enum import UserRole
+from app.models.gestao import ALTERACAO, CRIACAO, EXCLUSAO
 from app.models.onibus import Onibus
 from app.models.user import User
+from app.services.atividade_service import registrar
 
 logger = logging.getLogger(__name__)
 
@@ -77,6 +79,7 @@ def create_onibus(user_id: str, data: dict[str, Any]) -> Onibus:
             prefeitura_id=user.prefeitura_id,
         )
         db.session.add(novo_onibus)
+        registrar(user, CRIACAO, f"Cadastrou o veículo {placa}", f"{modelo}, {capacidade} lugares")
 
     return novo_onibus
 
@@ -116,6 +119,13 @@ def update_onibus(user_id: str, onibus_id: str, data: dict[str, Any]) -> Onibus:
                 raise ValidationError("Capacidade deve ser um número inteiro positivo")
             onibus.capacidade = capacidade
 
+        registrar(
+            user,
+            ALTERACAO,
+            f"Alterou o veículo {onibus.placa}",
+            f"{onibus.modelo}, {onibus.capacidade} lugares",
+        )
+
     return onibus
 
 
@@ -139,6 +149,7 @@ def delete_onibus(user_id: str, onibus_id: str) -> None:
 
     try:
         with transactional():
+            registrar(user, EXCLUSAO, f"Excluiu o veículo {onibus.placa}")
             db.session.delete(onibus)
     except ConflictError as e:
         raise AppError(

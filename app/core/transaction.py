@@ -13,6 +13,7 @@ REPETIDOS = {
     "onibus_placa_key": ("Já existe um ônibus com esta placa.", "placa"),
     "usuario_email_key": ("Já existe uma conta com este e-mail.", "email"),
     "usuario_cpf_key": ("Já existe uma conta com este CPF.", "cpf"),
+    "uq_convite_gestor_aberto": ("Já existe um convite em aberto para este e-mail.", "email"),
     "motorista_cnh_key": ("Já existe um motorista com esta CNH.", "cnh"),
 }
 

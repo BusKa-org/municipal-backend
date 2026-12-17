@@ -23,9 +23,11 @@ from app.models.base import db
 from app.models.convite import ENVIADO as CONVITE_ENVIADO, PENDENTE as CONVITE_PENDENTE, Convite
 from app.models.enum import UserRole, UserStatus
 from app.models.geo import Endereco, Instituicao, Ponto
+from app.models.gestao import APROVACAO
 from app.models.rota import Rota, RotaAluno, RotaPonto
 from app.models.user import Aluno, Gestor, User
 from app.services import recursos_service
+from app.services.atividade_service import registrar
 from app.services.notificacao_service import NotificacaoService
 from app.utils import audit_logger, validate_cpf, validate_email, validate_password
 from app.utils.email_sender import send_email
@@ -562,6 +564,7 @@ def aprovar_aluno(gestor_id: str, aluno_id: str) -> Aluno:
     with transactional():
         aluno.status = UserStatus.ACTIVE
         aluno.signup_completed_at = db.func.now()
+        registrar(gestor, APROVACAO, f"Aprovou o cadastro de {aluno.nome}", aluno.email)
         db.session.flush()
 
         NotificacaoService._criar_notificacao_interna(

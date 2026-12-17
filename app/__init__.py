@@ -13,6 +13,7 @@ from flask_cors import CORS
 from flask_jwt_extended import JWTManager
 from flask_restx import Api
 
+from app.api.controllers.gestao_controller import api as gestao_ns
 from app.core.error_handlers import register_error_handlers, register_jwt_handlers
 from app.extensions import scheduler
 from app.utils.scheduler_setup import init_scheduler
@@ -121,6 +122,7 @@ NAMESPACES = (
     (convites_ns, "/v1/convites"),
     (cep_ns, "/v1/cep"),
     (painel_ns, "/v1/painel"),
+    (gestao_ns, "/v1/gestao"),
 )
 
 

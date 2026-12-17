@@ -10,10 +10,12 @@ from app.core.exceptions import ForbiddenError, NotFoundError, ValidationError
 from app.core.transaction import transactional
 from app.models.base import db
 from app.models.enum import StatusViagem, UserRole
+from app.models.gestao import CRIACAO
 from app.models.notificacao import Notificacao
 from app.models.rota import Rota, RotaAluno
 from app.models.user import User
 from app.models.viagem import AlunosConfirmados, Viagem
+from app.services.atividade_service import registrar
 from app.utils import audit_logger
 
 logger = logging.getLogger(__name__)
@@ -143,6 +145,9 @@ class NotificacaoService:
         with transactional():
             for aluno_id in usuarios_notificados:
                 NotificacaoService._criar_notificacao_interna(aluno_id, titulo, mensagem)
+            registrar(
+                user, CRIACAO, f"Enviou um aviso a {len(usuarios_notificados)} aluno(s)", titulo
+            )
 
         audit_logger.log_user_action(
             action="enviar_notificacao_massa", user_id=user_id, resource_type="notificacao"

@@ -16,8 +16,10 @@ from app.core.exceptions import (
 from app.core.transaction import transactional
 from app.models.base import db
 from app.models.enum import UserRole, UserStatus
+from app.models.gestao import CRIACAO, EXCLUSAO
 from app.models.user import Aluno, Motorista, User
 from app.services import auth_service
+from app.services.atividade_service import registrar
 from app.utils import audit_logger, validate_cpf, validate_email, validate_password
 
 logger = logging.getLogger(__name__)
@@ -145,6 +147,7 @@ def create_motorista(gestor_id: str, data: dict[str, Any]) -> Motorista:
         )
 
         db.session.add(new_motorista)
+        registrar(gestor, CRIACAO, f"Cadastrou o motorista {new_motorista.nome}", email)
 
     return new_motorista
 
@@ -227,6 +230,7 @@ def delete_motorista(gestor_id: str, motorista_id: str) -> None:
 
     try:
         with transactional():
+            registrar(gestor, EXCLUSAO, f"Excluiu o motorista {motorista.nome}", motorista.email)
             db.session.delete(motorista)
     except ConflictError as e:
         # Só o IntegrityError vira esta mensagem. Antes qualquer exceção saía
