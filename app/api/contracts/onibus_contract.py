@@ -26,6 +26,7 @@ def register_models(api):
             "modelo": fields.String(description="Modelo"),
             "capacidade": fields.Integer(description="Capacidade"),
             "ano": fields.Integer(description="Ano"),
+            "versao": fields.Integer(description="Versão do cadastro, para editar com segurança"),
         },
     )
 
@@ -43,6 +44,7 @@ def register_models(api):
             "placa": fields.String(description="Nova placa do veículo"),
             "modelo": fields.String(description="Novo modelo"),
             "capacidade": fields.Integer(description="Nova capacidade de passageiros"),
+            "versao": fields.Integer(description="Versão lida; 409 se outra pessoa já alterou"),
         },
     )
 

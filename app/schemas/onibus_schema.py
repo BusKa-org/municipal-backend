@@ -13,6 +13,8 @@ class OnibusUpdateRequestSchema(BaseSchema):
     placa = fields.String(required=False)
     modelo = fields.String(required=False)
     capacidade = fields.Integer(required=False)
+    # A versão que a tela leu. Sem ela (app antigo) a edição não é conferida.
+    versao = fields.Integer(required=False)
 
 
 class OnibusResponseSchema(BaseSchema):
@@ -21,6 +23,7 @@ class OnibusResponseSchema(BaseSchema):
     modelo = fields.String()
     capacidade = fields.Integer()
     prefeitura_id = fields.UUID()
+    versao = fields.Integer()
 
 
 class OnibusListResponseSchema(BaseSchema):
