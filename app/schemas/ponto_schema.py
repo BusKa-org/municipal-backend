@@ -1,6 +1,9 @@
-from marshmallow import fields
+from marshmallow import fields, validate
 
 from app.schemas.common import BaseSchema
+
+LATITUDE = validate.Range(min=-90, max=90)
+LONGITUDE = validate.Range(min=-180, max=180)
 
 # ==========================================
 # Input Schemas (Validation)
@@ -10,17 +13,17 @@ from app.schemas.common import BaseSchema
 class PontoCreateRequestSchema(BaseSchema):
     """Schema for creating a new point."""
 
-    apelido = fields.String(required=False, allow_none=True)
-    latitude = fields.Float(required=True)
-    longitude = fields.Float(required=True)
+    apelido = fields.String(required=False, allow_none=True, validate=validate.Length(max=100))
+    latitude = fields.Float(required=True, validate=LATITUDE)
+    longitude = fields.Float(required=True, validate=LONGITUDE)
 
 
 class PontoUpdateRequestSchema(BaseSchema):
     """Schema for updating a point (all fields optional)."""
 
-    apelido = fields.String()
-    latitude = fields.Float()
-    longitude = fields.Float()
+    apelido = fields.String(validate=validate.Length(min=1, max=100))
+    latitude = fields.Float(validate=LATITUDE)
+    longitude = fields.Float(validate=LONGITUDE)
 
 
 # ==========================================

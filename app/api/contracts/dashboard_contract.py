@@ -176,7 +176,60 @@ def register_models(api):
         },
     )
 
+    pagina_relatorio_alunos = pagina(
+        "FrequenciaDoAluno",
+        {
+            "id": texto,
+            "nome": texto,
+            "instituicao": texto,
+            "viagens": fields.Integer(description="Realizadas nas rotas em que está inscrito"),
+            "presencas": fields.Integer(description="Viagens em que confirmou presença"),
+            "dias": fields.Integer(description="Dias com ao menos uma presença"),
+            "ultima": fields.String(description="Data da última presença ou null"),
+        },
+    )
+    posicao = {
+        "latitude": fields.Float(default=None),
+        "longitude": fields.Float(default=None),
+        "atualizado_em": fields.String(description="Hora da posição (ISO) ou null"),
+    }
+    onibus_em_andamento = pagina(
+        "OnibusEmAndamento",
+        {
+            "id": fields.String(description="ID da viagem"),
+            "rota": texto,
+            "horario": texto,
+            "sentido": texto,
+            "motorista": texto,
+            "placa": texto,
+            **posicao,
+        },
+    )
+    parada_no_mapa = api.model(
+        "ParadaNoMapa",
+        {
+            "id": texto,
+            "apelido": texto,
+            "latitude": fields.Float,
+            "longitude": fields.Float,
+            "visitado": fields.Boolean,
+        },
+    )
+    mapa_da_viagem = api.model(
+        "MapaDaViagem",
+        {
+            "rota": texto,
+            "horario": texto,
+            "status": texto,
+            "onibus": fields.Nested(api.model("PosicaoDoOnibus", posicao), allow_null=True),
+            "paradas": fields.List(fields.Nested(parada_no_mapa)),
+        },
+    )
+
     return {
+        "onibus_em_andamento": onibus_em_andamento,
+        "mapa_da_viagem": mapa_da_viagem,
+        "pagina_relatorio_alunos": pagina_relatorio_alunos,
         "resumo_do_dia": resumo_do_dia,
         "pagina_viagens": pagina_viagens,
         "pagina_rotas": pagina_rotas,
