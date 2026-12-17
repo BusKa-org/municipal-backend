@@ -375,13 +375,6 @@ jobs:
             const workflow = context.workflow;
             const sha = context.sha.substring(0, 7);
             const ref = context.payload.pull_request?.head?.ref || context.ref;
-            const banditOutcome = "${{ needs.lint.outputs.bandit_outcome }}";
-            const depsOutcome = "${{ needs.lint.outputs.deps_outcome }}";
-            const banditCount = "${{ needs.lint.outputs.bandit_count }}";
-            const depsCount = "${{ needs.lint.outputs.deps_count }}";
-            const workflow = context.workflow;
-            const sha = context.sha.substring(0, 7);
-            const ref = context.payload.pull_request?.head?.ref || context.ref;
 
             const numericLineCov = parseInt(lineCov.replace('%', ''), 10);
 
